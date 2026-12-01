@@ -362,6 +362,14 @@ assert not re.search(r'p_(advogado|prioridade|status|etapa|temperatura|origem|pr
 for f in (CLI/'src').rglob('*.ts*'):
     assert not re.search(r'from\("fichas_clientes"\)\s*\.(insert|upsert|delete)', f.read_text(encoding='utf-8')), f'INSERT/DELETE direto em fichas_clientes em {f.name}'
 assert 'NovoAtendimentoModal' in (CLI/'src/components/fichas/fila-fichas.tsx').read_text(encoding='utf-8')
+# Selo de origem (Bot x Cadastro manual): o CRM só LÊ origem_cadastro, num único módulo, e nunca grava.
+for f in (CLI/'src').rglob('*.ts*'):
+    if 'origem_cadastro' in f.read_text(encoding='utf-8'):
+        assert f.name == 'origem-ficha.ts', f'origem_cadastro só pode ser lida em src/lib/origem-ficha.ts (achada em {f.name})'
+origem=(CLI/'src/lib/origem-ficha.ts').read_text(encoding='utf-8')
+assert '.select("id,origem_cadastro")' in origem and not re.search(r'\.(update|insert|upsert|delete|rpc)\(', origem), 'origem-ficha.ts deve ser só leitura'
+assert 'buscarOrigens' in (CLI/'src/components/fichas/fila-fichas.tsx').read_text(encoding='utf-8')
+assert 'OrigemBadge' in (CLI/'src/components/fichas/ficha-card.tsx').read_text(encoding='utf-8')
 
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')

@@ -23,8 +23,10 @@ import { TEMPERATURA_INFO, situacaoProximaAcao } from "@/lib/leads";
 import { ETAPA_INFO, MOTIVO_PERDA_LABEL, etapaAtiva, horasAlemDoLimite, type EstadoCadencia } from "@/lib/funil";
 import { GerarDocumentosModal } from "@/components/documentos/gerar-documentos-modal";
 import { assumirFicha, type Ficha } from "@/lib/fichas";
+import type { OrigemFicha } from "@/lib/origem-ficha";
 import {
   AreaBadge,
+  OrigemBadge,
   PRIORIDADE_ESTILO,
   PrioridadeBadge,
   SemResponsavelBadge,
@@ -77,6 +79,7 @@ export function FichaCard({
   onAlterada,
   cadencia,
   perfil,
+  origem,
 }: {
   ficha: Ficha;
   podeAssumir?: boolean;
@@ -85,6 +88,8 @@ export function FichaCard({
   cadencia?: EstadoCadencia;
   /** Habilita "Cliente e honorários" (cadastro, financeiro e documentos, migração v7). */
   perfil?: Advogado;
+  /** Origem gravada pelo servidor (v12). Ausente = etiqueta escondida (sem a v12 ou falha na leitura). */
+  origem?: OrigemFicha;
 }) {
   const [expandido, setExpandido] = useState(false);
   const [documentosAberto, setDocumentosAberto] = useState(false);
@@ -159,6 +164,7 @@ export function FichaCard({
                 </span>
               )}
               <AreaBadge area={ficha.area_identificada} />
+              {origem && <OrigemBadge origem={origem} />}
               {semResponsavel ? <SemResponsavelBadge /> : <VinculoBadge estagiario={ficha.estagiario} responsavel={ficha.responsavel} />}
             </div>
           </div>

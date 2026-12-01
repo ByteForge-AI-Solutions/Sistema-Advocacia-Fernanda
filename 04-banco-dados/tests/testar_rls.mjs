@@ -355,6 +355,11 @@ ok(/permission denied/i.test((await como("fernanda", "DELETE FROM fichas_cliente
   "DELETE direto em fichas_clientes: nem a sócia tem o privilégio (só service_role)");
 ok(/permission denied/i.test((await como("caio", "UPDATE fichas_clientes SET origem_cadastro = NULL WHERE id = $1", [fCaio.id])).erro ?? ""),
   "origem_cadastro não é editável pelo CRM (fora do GRANT de UPDATE da v9)");
+// O selo "Bot" x "Cadastro manual" da fila (src/lib/origem-ficha.ts) lê a coluna com o JWT do usuário.
+const origemLida = await como("caio", "SELECT id, origem_cadastro FROM fichas_clientes WHERE id = ANY($1::uuid[])", [[f.caio, fCaio.id]]);
+const origemPorId = new Map((origemLida.rows ?? []).map((r) => [r.id, r.origem_cadastro]));
+ok(origemLida.erro === null && origemPorId.get(f.caio) === null && origemPorId.get(fCaio.id) === "manual_crm",
+  `CRM lê a origem gravada pelo servidor: NULL na ficha do bot, manual_crm na da RPC${origemLida.erro ? " — " + origemLida.erro : ""}`);
 await db.exec(`UPDATE advogados SET ativo = false WHERE id = '${adv.guilherme}'`);
 ok((await criar("guilherme", "Cliente X", "", "civil", "")).erro !== null, "Usuário inativo não cadastra");
 await db.exec(`UPDATE advogados SET ativo = true WHERE id = '${adv.guilherme}'`);

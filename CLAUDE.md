@@ -209,7 +209,7 @@ Para diagnosticar divergências de estrutura sem a chave secreta: uma consulta R
   - **0008 (RLS sem política):** em `conversas_memoria`, `dfu_erros`, `dfu_origens`, `dfu_revisoes`, `agenda_google_fila` e `agenda_google_notificacoes`, a regra é negar tudo; só a `service_role` usa essas tabelas.
 - **Teste de invasão do RLS** (`04-banco-dados/tests`, PGlite = Postgres real em memória):
   - Para rodar: `npm ci && npm test` dentro da pasta. O script usa `--liftoff-only --single-threaded` porque, com pouca RAM livre, o PGlite não consegue alocar memória para o WebAssembly.
-  - Aplica `schema.sql` e todas as migrações e simula cada usuário (sócio, titular, estagiária, desenvolvedor e anon) com o JWT, como o PostgREST faz. São 144 verificações (38 da prospecção v11, 24 do cadastro manual v12 e 9 de compatibilidade com o bot DFU V2, que roda o fluxo do n8n inteiro como `service_role`), incluindo as regras 0028/0029 do Security Advisor.
+  - Aplica `schema.sql` e todas as migrações e simula cada usuário (sócio, titular, estagiária, desenvolvedor e anon) com o JWT, como o PostgREST faz. São 145 verificações (38 da prospecção v11, 25 do cadastro manual v12 e 9 de compatibilidade com o bot DFU V2, que roda o fluxo do n8n inteiro como `service_role`), incluindo as regras 0028/0029 do Security Advisor.
   - **Migração nova:** inclua-a na lista `MIGRACOES` de `aplicar.mjs`.
   - O `check_integration.py` roda esse teste automaticamente quando `node_modules` existe.
 - **Segurança (skill `.claude/skills/appsec-juridico`):** siga as regras dela em todo código novo.
@@ -384,6 +384,10 @@ Organização:
   - botão "Cliente e honorários" no cartão da ficha, que abre o `FichaClienteModal` com as abas Cadastro, Honorários e Documentos;
   - `registrar-pagamento-modal.tsx`, compartilhado com `src/app/painel/financeiro`.
 - `src/lib/atendimento-manual.ts` + `src/components/fichas/novo-atendimento-modal.tsx` (v12): botão "+ Novo atendimento" no topo da fila (`fila-fichas.tsx`; `app/painel/page.tsx` é protegido por hash e não muda). O CRM chama só a RPC e envia só os 4 campos; a validação espelha a do banco.
+- `src/lib/origem-ficha.ts` + `OrigemBadge` (`badges.tsx`): selo "Bot" ou "Cadastro manual" no cartão da fila.
+  - A origem vem de `origem_cadastro` (`'manual_crm'` = RPC v12; NULL = bot), lida numa consulta à parte porque `fichas.ts` é protegido.
+  - Sem a v12 (`42703`), o selo some.
+  - Só esse módulo cita a coluna, e só para leitura (o `check_integration.py` confere).
 - `src/components/fichas/`: `badges.tsx` (cores de prioridade e status e a etiqueta "Sob supervisão - Nome"), `ficha-card.tsx` e `fila-fichas.tsx` (filtros por status e resumo por prioridade).
 - `src/components/esqueci-senha-modal.tsx`: modal que chama `resetPasswordForEmail` com `redirectTo` apontando para `/redefinir-senha`.
 - `src/lib/agenda.ts`: interface `AgendaAdvogado` (espelho da tabela) e `EventoAgenda` (+ estagiário). `buscarAgenda(perfil)` aplica a regra titular/estagiário e ordena por `data_hora_inicio` crescente.

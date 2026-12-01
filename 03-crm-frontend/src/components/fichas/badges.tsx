@@ -1,5 +1,6 @@
-import { GraduationCap, UserRound, UserRoundX } from "lucide-react";
+import { Bot, GraduationCap, UserPen, UserRound, UserRoundX } from "lucide-react";
 import { AREAS_JURIDICAS, isAreaJuridica } from "@/lib/advogados";
+import { ORIGEM_INFO, type OrigemFicha } from "@/lib/origem-ficha";
 import {
   PRIORIDADE_LABEL,
   STATUS_LABEL,
@@ -81,6 +82,19 @@ export function SemResponsavelBadge() {
     <span className={`${base} bg-amber-50 text-amber-900 ring-amber-300`}>
       <UserRoundX className="size-3.5" aria-hidden />
       Sem responsável
+    </span>
+  );
+}
+
+/** Origem da ficha (v12): bot do WhatsApp ou cadastro manual no CRM. Discreta, em tons neutros. */
+export function OrigemBadge({ origem }: { origem: OrigemFicha }) {
+  const info = ORIGEM_INFO[origem];
+  const Icone = origem === "manual" ? UserPen : Bot;
+  return (
+    <span title={info.descricao} className={`${base} bg-slate-50 text-slate-500 ring-slate-200`}>
+      <Icone className="size-3.5" aria-hidden />
+      <span className="sr-only">Origem: </span>
+      {info.label}
     </span>
   );
 }
