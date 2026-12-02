@@ -26,20 +26,28 @@ const supabase = origemSupabase();
  *  - connect-src: só o próprio app e o Supabase (HTTPS + WebSocket do Realtime);
  *  - frame-ancestors 'none': o CRM não pode ser embutido em outro site (clickjacking).
  */
-const csp = [
+/** Meta Pixel (v14): liberado SÓ na página pública dos formulários (/f/[slug]), nunca no CRM. */
+const PIXEL_SCRIPT = "https://connect.facebook.net";
+const PIXEL_COLETA = "https://www.facebook.com";
+
+function montarCsp(pixel: boolean) {
+  return [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}${pixel ? ` ${PIXEL_SCRIPT}` : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:",
+  `img-src 'self' blob: data:${pixel ? ` ${PIXEL_COLETA}` : ""}`,
   "font-src 'self'",
-  `connect-src 'self'${supabase ? ` ${supabase.https} ${supabase.wss}` : ""}`,
+  `connect-src 'self'${supabase ? ` ${supabase.https} ${supabase.wss}` : ""}${pixel ? ` ${PIXEL_COLETA} ${PIXEL_SCRIPT}` : ""}`,
   "frame-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
   ...(isDev ? [] : ["upgrade-insecure-requests"]),
-].join("; ");
+  ].join("; ");
+}
+const csp = montarCsp(false);
+const cspFormulario = montarCsp(true);
 
 const cabecalhosSeguranca = [
   { key: "Content-Security-Policy", value: csp },
@@ -68,7 +76,11 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/(.*)", headers: cabecalhosSeguranca }];
+    // A regra de /f/ vem depois: com a mesma chave, o último valor vale (docs de headers do Next).
+    return [
+      { source: "/(.*)", headers: cabecalhosSeguranca },
+      { source: "/f/:slug*", headers: [{ key: "Content-Security-Policy", value: cspFormulario }] },
+    ];
   },
 };
 

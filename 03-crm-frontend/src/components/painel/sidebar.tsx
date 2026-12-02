@@ -10,19 +10,23 @@ import {
   Inbox,
   Landmark,
   LogOut,
+  Megaphone,
   MessageCircle,
   Scale,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { CARGO_LABEL, type Advogado, type Cargo } from "@/lib/advogados";
+import { CARGO_LABEL, type Advogado } from "@/lib/advogados";
+import { CARGO_MARKETING, ehMarketing } from "@/lib/marketing-regras";
 
 interface ItemMenu {
   href: string;
   label: string;
   icone: LucideIcon;
-  /** Se definido, o item só aparece para estes cargos (o servidor também nega aos demais). */
-  cargos?: Cargo[];
+  /**
+   * Se definido, o item só aparece para estes cargos (o servidor também nega aos demais).
+   */
+  cargos?: string[];
 }
 
 /** Menu em seções. Para adicionar uma página, inclua o item na seção adequada. */
@@ -52,10 +56,17 @@ const SECOES: { titulo: string; itens: ItemMenu[] }[] = [
       { href: "/painel/prospeccao", label: "Prospecção (CNPJ)", icone: Landmark, cargos: ["socio", "advogado"] },
     ],
   },
+  {
+    titulo: "Marketing",
+    // v13: sócios e marketing digital (RLS e RPCs conferem de novo no banco).
+    itens: [{ href: "/painel/marketing", label: "Marketing & Ads", icone: Megaphone, cargos: ["socio", CARGO_MARKETING] }],
+  },
 ];
 
-function secoesDo(cargo: Cargo) {
-  return SECOES.map((s) => ({ ...s, itens: s.itens.filter((i) => !i.cargos || i.cargos.includes(cargo)) })).filter((s) => s.itens.length);
+/** Marketing digital vê SÓ os itens que o citam explicitamente (nada do atendimento jurídico). */
+function secoesDo(cargo: string) {
+  const visivel = (i: ItemMenu) => (ehMarketing(cargo) ? !!i.cargos?.includes(cargo) : !i.cargos || i.cargos.includes(cargo));
+  return SECOES.map((s) => ({ ...s, itens: s.itens.filter(visivel) })).filter((s) => s.itens.length);
 }
 
 function iniciais(nome: string) {

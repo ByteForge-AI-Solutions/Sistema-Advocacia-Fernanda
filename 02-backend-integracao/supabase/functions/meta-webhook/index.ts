@@ -14,7 +14,12 @@
  * Tentativas com token/assinatura inválidos são limitadas por IP (429). Requisição com
  * assinatura VÁLIDA nunca é barrada pelo limite (um IP forjado não bloqueia a Meta).
  * Nenhuma chamada de saída segue redirecionamento livre: a mídia só segue para hosts da Meta.
+ * v13: mensagem de anúncio Click-to-WhatsApp (referral.ctwa_clid) ou com o código [Ref: XXXXXX]
+ *    da landing page registra a origem de marketing (RPC crm_ads_registrar_contato) DEPOIS de
+ *    gravar a mensagem. Só ids do anúncio/clique vão para lá, nunca o texto. Falha nessa etapa
+ *    não muda a resposta à Meta nem o atendimento.
  */
+import { extrairOrigemMensagem, type OrigemMensagem } from "../_shared/atribuicao.ts";
 import { bloqueado, ipDe, registrarFalha } from "../_shared/limite-falhas.ts";
 import { buscarComRedirecionamentoControlado, corpoGrandeDemais, lerCorpoLimitado } from "../_shared/rede-segura.ts";
 
@@ -103,6 +108,20 @@ async function persist(payload: Record<string, string>): Promise<any> {
   if (!r.ok) throw new Error(`db_http_${r.status}`);
   return await r.json();
 }
+/** Origem de marketing (opcional): erro aqui nunca derruba o recebimento da mensagem. */
+async function registrarOrigem(telefone: string, o: OrigemMensagem): Promise<void> {
+  const url = env("SUPABASE_URL");
+  const secret = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url.startsWith("https://") || !secret) return;
+  try {
+    await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/crm_ads_registrar_contato`, {
+      method: "POST",
+      headers: { "apikey": secret, "Authorization": `Bearer ${secret}`, "content-type": "application/json" },
+      body: JSON.stringify({ p_telefone: telefone, p_ctwa_clid: o.ctwaClid, p_ad_id: o.adId, p_headline: o.headline, p_ref_code: o.refCode }),
+      redirect: "error", signal: AbortSignal.timeout(4000)
+    });
+  } catch { /* sem v13 ou banco lento: o atendimento segue sem a origem */ }
+}
 async function wakeN8n(telephone: string): Promise<void> {
   if (!env("N8N_WEBHOOK_URL") || !env("N8N_WEBHOOK_SECRET")) return;
   try {
@@ -159,6 +178,9 @@ Deno.serve(async (req: Request) => {
           } catch { /* prosseguir com marcador de audio sem transcricao */ }
         }
         const state = await persist(parsed); // A Meta só recebe 200 APOS gravar.
+        // Antes de acordar o n8n: a ficha (criada depois, na triagem) já encontra a origem.
+        const origem = extrairOrigemMensagem(m);
+        if (origem) await registrarOrigem(parsed.p_telefone, origem);
         if (state?.processar_ia === true) await wakeN8n(parsed.p_telefone);
       }
     }

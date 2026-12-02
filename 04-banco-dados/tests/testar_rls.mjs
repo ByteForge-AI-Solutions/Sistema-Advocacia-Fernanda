@@ -21,7 +21,8 @@ const ok = (cond, desc) => {
 
 // ---------- dados (como dono do banco, sem RLS) ----------
 const email = { fernanda: "fernanda@teste.local", kayo: "kayo@teste.local", caio: "caio@teste.local",
-  karolina: "karolina@teste.local", guilherme: "guilherme@teste.local", ana: "ana@teste.local", dev: "dev@teste.local" };
+  karolina: "karolina@teste.local", guilherme: "guilherme@teste.local", ana: "ana@teste.local", dev: "dev@teste.local",
+  mkt: "mkt@teste.local" };
 await db.exec(`
   UPDATE advogados SET email = CASE
     WHEN nome LIKE 'Fernanda%' THEN '${email.fernanda}' WHEN nome LIKE 'Kayo%' THEN '${email.kayo}'
@@ -29,6 +30,7 @@ await db.exec(`
     WHEN nome LIKE 'Guilherme%' THEN '${email.guilherme}' WHEN nome LIKE 'Ana%' THEN '${email.ana}' END;
   UPDATE advogados SET cargo = 'socio' WHERE nome LIKE 'Fernanda%';
   INSERT INTO advogados (nome, email, cargo, areas_atuacao, ativo) VALUES ('Dev Teste', '${email.dev}', 'desenvolvedor', '{}', true);
+  INSERT INTO advogados (nome, email, cargo, areas_atuacao, ativo) VALUES ('Marketing Teste', '${email.mkt}', 'marketing_digital', '{}', true);
 `);
 const id = async (sql) => (await db.query(sql)).rows[0]?.id;
 const adv = {};
@@ -370,6 +372,412 @@ const limite = await db.transaction(async (tx) => {
 });
 ok(limite && /limite/i.test((await criar("karolina", "Cliente 31", "", "civil", "")).erro ?? ""), "Anti-abuso: 31º cadastro manual na mesma hora é recusado");
 
+console.log("\n8f. Marketing digital (v13): só métricas e metadados de marketing, nada do atendimento jurídico");
+const comoServico = (sql, params = []) => db.transaction(async (tx) => {
+  await tx.exec("SET LOCAL ROLE service_role");
+  return (await tx.query(sql, params)).rows;
+});
+// Varredura: toda tabela/view do public, como marketing. Só as de marketing (e a própria linha em
+// advogados, e os feriados) podem devolver linhas; as demais dão 0 linhas ou permissão negada.
+const LIBERADAS_MKT = new Set(["advogados", "dfu_feriados", "crm_atribuicao_leads", "crm_conversoes_ads",
+  "crm_integracoes_ads", "crm_marketing_auditoria",
+  // v14: o construtor de formulários é do marketing (respostas ficam de fora: só sócio).
+  "crm_formularios", "crm_formulario_perguntas", "crm_formulario_regras_qualificacao"]);
+const objetosPublic = (await db.query(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v')`)).rows.map((r) => r.relname);
+const vazou = [];
+for (const t of objetosPublic.filter((t) => !LIBERADAS_MKT.has(t))) {
+  const r = await como("mkt", `SELECT count(*)::int AS n FROM public."${t}"`);
+  if (!r.erro && r.rows[0].n > 0) vazou.push(`${t} (${r.rows[0].n})`);
+}
+ok(vazou.length === 0 && objetosPublic.length > 30,
+  `Marketing não lê nada das ${objetosPublic.length - LIBERADAS_MKT.size} tabelas/views do atendimento, bot, financeiro e prospecção${vazou.length ? ": vazou " + vazou.join(", ") : ""}`);
+ok((await como("mkt", "SELECT resumo_fatos, telefone FROM fichas_clientes")).rows.length === 0, "Marketing não lê relato nem telefone das fichas");
+ok(/permission denied/i.test((await como("mkt", "SELECT * FROM conversas_memoria")).erro ?? ""), "Marketing não lê mensagens do WhatsApp (conversas_memoria)");
+ok((await como("mkt", "SELECT name FROM storage.objects")).rows.length === 0, "Marketing não enxerga documentos no Storage");
+ok((await como("mkt", "SELECT id FROM advogados")).rows.length === 1, "Marketing lê só a própria linha em advogados (login)");
+ok((await como("mkt", "SELECT crm_ficha_criar_manual('Fulano Teste', '', 'civil', '')")).erro !== null, "Marketing não cadastra ficha");
+ok((await como("mkt", "SELECT crm_ficha_assumir($1)", [f.sem])).erro !== null, "Marketing não assume ficha sem responsável");
+const indMkt = (await como("mkt", "SELECT crm_indicadores(now() - interval '30 days', now() + interval '1 day') AS r")).rows[0]?.r ?? {};
+const funMkt = (await como("mkt", "SELECT crm_indicadores_funil(now() - interval '30 days', now() + interval '1 day') AS r")).rows[0]?.r ?? {};
+ok(indMkt.escopo === "proprio" && indMkt.fichas === 0 && indMkt.leads === 0 && Object.keys(funMkt.por_etapa ?? {}).length === 0,
+  "Indicadores jurídicos: marketing não tem escopo do escritório (tudo zerado)");
+
+const PERIODO = "now() - interval '30 days', now() + interval '1 day'";
+const painelMkt = await como("mkt", `SELECT crm_marketing_painel(${PERIODO}) AS r`);
+const textoPainel = JSON.stringify(painelMkt.rows[0]?.r ?? {});
+ok(painelMkt.erro === null && painelMkt.rows[0]?.r?.leads >= 5, `Marketing abre o painel agregado${painelMkt.erro ? " — " + painelMkt.erro : ""}`);
+ok(!/Cliente|Relato|5566900000000|tributario|trabalhista|Lote/.test(textoPainel) && !textoPainel.includes(f.caio),
+  "Painel sem nome, telefone, relato, área ou id de ficha");
+ok(!textoPainel.includes("Cliente Teste Dev") && painelMkt.rows[0]?.r?.leads === (await db.query(`SELECT count(*)::int AS n FROM fichas_clientes fc
+  LEFT JOIN advogados r ON r.id = fc.advogado_id WHERE fc.created_at > now() - interval '30 days' AND (r.id IS NULL OR r.cargo <> 'desenvolvedor')`)).rows[0].n,
+  "Painel conta as fichas reais e deixa as de teste (desenvolvedor) de fora");
+ok((await como("fernanda", `SELECT crm_marketing_painel(${PERIODO}) AS r`)).erro === null, "Sócia abre o painel de marketing");
+for (const quem of ["caio", "ana", "dev"]) {
+  ok(/42501|marketing/i.test((await como(quem, `SELECT crm_marketing_painel(${PERIODO})`)).erro ?? ""), `${quem} não abre o painel de marketing`);
+}
+ok(/permission denied/i.test((await como("anon", `SELECT crm_marketing_painel(${PERIODO})`)).erro ?? ""), "anon não executa o painel de marketing");
+
+// Configuração das integrações: sócio/marketing editam só os ids; autoria pelo JWT.
+const cfgMkt = await como("mkt", "UPDATE crm_integracoes_ads SET meta_pixel_id = '123456789012', meta_waba_id = '987654321098', meta_ativo = true RETURNING atualizado_por");
+ok(cfgMkt.erro === null && cfgMkt.afetadas === 1 && cfgMkt.rows[0]?.atualizado_por === adv.mkt, `Marketing configura a Meta (autoria = quem está logado)${cfgMkt.erro ? " — " + cfgMkt.erro : ""}`);
+ok((await db.query(`SELECT count(*)::int AS n FROM crm_marketing_auditoria WHERE acao = 'configurar' AND quem = '${adv.mkt}'`)).rows[0].n === 1, "Mudança de configuração fica na auditoria");
+ok((await como("fernanda", "UPDATE crm_integracoes_ads SET enviar_valor = false")).afetadas === 1, "Sócia também configura");
+const cfgCaio = await como("caio", "UPDATE crm_integracoes_ads SET meta_ativo = false");
+ok(cfgCaio.erro !== null || cfgCaio.afetadas === 0, "Advogado não altera a configuração de anúncios");
+ok((await como("caio", "SELECT * FROM crm_integracoes_ads")).rows.length === 0, "Advogado não lê a configuração de anúncios");
+ok(/permission denied/i.test((await como("mkt", "UPDATE crm_integracoes_ads SET atualizado_por = $1", [adv.caio])).erro ?? ""), "Autoria da configuração não é forjável");
+ok((await como("mkt", "UPDATE crm_integracoes_ads SET meta_pixel_id = 'https://evil'")).erro !== null, "Configuração recusa id fora do formato");
+ok((await como("mkt", "UPDATE crm_integracoes_ads SET google_ativo = true")).erro !== null, "Google não liga sem conta e ação de conversão");
+ok(/permission denied/i.test((await como("mkt", "DELETE FROM crm_integracoes_ads")).erro ?? ""), "Configuração não pode ser apagada pelo CRM");
+
+// Tabelas e RPCs só do servidor.
+for (const t of ["crm_ponte_cliques", "crm_atribuicao_pendente"]) {
+  const negados = [];
+  for (const quem of ["mkt", "fernanda", "anon"]) {
+    if (/permission denied/i.test((await como(quem, `SELECT * FROM ${t}`)).erro ?? "")) negados.push(quem);
+  }
+  ok(negados.length === 3, `${t}: só a service_role (marketing, sócia e anon sem privilégio)`);
+}
+const privAds = (await db.query(`SELECT f, has_function_privilege('service_role', f::regprocedure, 'EXECUTE') AS svc,
+    has_function_privilege('authenticated', f::regprocedure, 'EXECUTE') AS auth, has_function_privilege('anon', f::regprocedure, 'EXECUTE') AS anon
+  FROM unnest(ARRAY['public.crm_ads_criar_ponte(text,text,text,text,text,text)', 'public.crm_ads_registrar_contato(text,text,text,text,text)',
+    'public.crm_conversoes_retirar(integer)', 'public.crm_conversoes_concluir(uuid,text,text)', 'public.crm_conversao_avaliar(uuid,text,text)']) f`)).rows;
+ok(privAds.every((r) => !r.auth && !r.anon) && privAds.filter((r) => !r.f.includes("avaliar")).every((r) => r.svc),
+  "RPCs da fila e da ponte: só a service_role (o CRM nem executa)");
+ok(!(await db.query("SELECT has_sequence_privilege('authenticated', 'crm_marketing_auditoria_id_seq', 'USAGE') AS u")).rows[0].u,
+  "Sequência da auditoria de marketing sem privilégio para o CRM");
+
+// Ponte do Google Ads ([Ref: XXXXXX]) e anúncio Click-to-WhatsApp da Meta, como o webhook faz.
+const telG = "5566988887777", telM = "5566977776666";
+ok((await comoServico("SELECT crm_ads_criar_ponte('AB2CD3', 'EAIaIQobChMI-teste_gclid', 'google', 'cpc', 'execucao-fiscal', 'anuncio-1') AS r"))[0].r === true, "Landing page registra o clique e recebe o código");
+ok((await comoServico("SELECT crm_ads_criar_ponte('AB2CD3', 'outro', NULL, NULL, NULL, NULL) AS r"))[0].r === false, "Código repetido é recusado (a Edge sorteia outro)");
+ok((await comoServico("SELECT crm_ads_registrar_contato($1, NULL, NULL, NULL, 'ab2cd3') AS r", [telG]))[0].r === "registrado", "[Ref] na 1ª mensagem liga o gclid ao telefone");
+ok((await comoServico("SELECT crm_ads_registrar_contato($1, 'ARAkLk-teste_ctwa.1', '120210000000001', 'Dívida com a Receita?', NULL) AS r", [telM]))[0].r === "registrado", "Referral do anúncio CTWA é registrado");
+ok((await comoServico("SELECT crm_ads_registrar_contato('5566955554444', NULL, NULL, NULL, 'ZZZZZZ') AS r"))[0].r === "sem_origem", "Código inexistente não cria origem");
+ok((await comoServico("SELECT crm_ads_registrar_contato('5566900000000', 'ARAkLk-outro', NULL, NULL, NULL) AS r"))[0].r === "ficha_existente", "Telefone que já tem ficha mantém a origem original");
+const novaFichaBot = async (nome, tel, resp, status = "novo") => (await comoServico(`INSERT INTO fichas_clientes (nome_cliente, telefone, area_identificada,
+  prioridade, resumo_fatos, advogado_id, status_atendimento) VALUES ($1, $2, 'tributario', 'media', 'Relato fictício.', $3, $4) RETURNING id`, [nome, tel, resp, status]))[0].id;
+const fG = await novaFichaBot("Lead Google", telG, adv.caio);
+const fM = await novaFichaBot("Lead Meta", telM, adv.karolina, "agendado");
+const atr = Object.fromEntries((await db.query("SELECT * FROM crm_atribuicao_leads WHERE ficha_id = ANY($1::uuid[])", [[fG, fM]])).rows.map((r) => [r.ficha_id, r]));
+ok(atr[fG]?.canal === "google_ads" && atr[fG]?.gclid === "EAIaIQobChMI-teste_gclid" && atr[fG]?.utm_campaign === "execucao-fiscal" && atr[fG]?.ref_code === "AB2CD3",
+  "Ficha criada pelo bot herda gclid e UTMs da ponte");
+ok(atr[fM]?.canal === "meta_ads" && atr[fM]?.ctwa_clid === "ARAkLk-teste_ctwa.1" && atr[fM]?.ad_id === "120210000000001", "Ficha criada pelo bot herda o ctwa_clid do anúncio");
+ok((await db.query("SELECT count(*)::int AS n FROM crm_atribuicao_pendente WHERE telefone = ANY($1)", [[telG, telM]])).rows[0].n === 0, "Origem pendente é consumida ao criar a ficha");
+ok((await db.query(`SELECT canal FROM crm_atribuicao_leads WHERE ficha_id = '${fCaio.id}'`)).rows[0]?.canal === "manual"
+  && (await db.query(`SELECT canal FROM crm_atribuicao_leads WHERE ficha_id = '${f.caio}'`)).rows[0]?.canal === "organico",
+  "Sem anúncio: cadastro manual vira 'manual' e ficha do bot vira 'organico'");
+
+// Fila idempotente de conversões.
+const conv = async (ficha) => (await db.query("SELECT plataforma, evento, valor_conversao, event_id, status_envio FROM crm_conversoes_ads WHERE ficha_id = $1 ORDER BY evento, plataforma", [ficha])).rows;
+ok((await conv(fM)).length === 1 && (await conv(fM))[0].evento === "Lead" && (await conv(fM))[0].plataforma === "meta",
+  "Ficha que já nasce agendada enfileira o Lead na hora (Meta)");
+ok((await conv(fG)).length === 0, "Ficha nova (não qualificada) não gera conversão");
+await db.query("UPDATE fichas_clientes SET etapa_funil = 'horario_confirmado' WHERE id = $1", [fG]);
+await db.query("UPDATE fichas_clientes SET etapa_funil = 'em_analise' WHERE id = $1", [fG]);
+await db.query("UPDATE fichas_clientes SET etapa_funil = 'primeiro_contato' WHERE id = $1", [fG]);
+await db.query("UPDATE fichas_clientes SET etapa_funil = 'horario_confirmado' WHERE id = $1", [fG]);
+ok((await conv(fG)).length === 1 && (await conv(fG))[0].evento === "Lead" && (await conv(fG))[0].plataforma === "google",
+  "Idempotência: ir e voltar de etapa não duplica o Lead (Google)");
+await db.query("INSERT INTO fin_contratos (ficha_id, advogado_id, tipo, descricao, valor_total) VALUES ($1, $2, 'honorarios', 'Honorários', 5000)", [fG, adv.caio]);
+await db.query("UPDATE fichas_clientes SET etapa_funil = 'cliente_ativo' WHERE id = $1", [fG]);
+const convG = await conv(fG);
+ok(convG.length === 2 && convG[0].evento === "ContractClosed" && Number(convG[0].valor_conversao) === 5000, "Cliente ativo enfileira ContractClosed com o valor do contrato");
+ok(convG.every((c) => /^[a-z]+_[0-9a-f]{32}$/.test(c.event_id) && !c.event_id.includes(fG.slice(0, 8))), "event_id é hash (o id da ficha não sai)");
+const colunasFila = (await db.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'crm_conversoes_ads' ORDER BY 1")).rows.map((r) => r.column_name).join(",");
+ok(colunasFila === "click_id,criado_em,enviado_em,erro_tecnico,event_id,evento,ficha_id,id,plataforma,proxima_tentativa_em,status_envio,tentativas,valor_conversao",
+  "Fila sem coluna de dado pessoal ou jurídico");
+await db.query(`UPDATE crm_atribuicao_leads SET canal = 'meta_ads', ctwa_clid = 'ARAkLk-dev' WHERE ficha_id = '${f.dev}'`);
+await db.query(`UPDATE fichas_clientes SET etapa_funil = 'horario_confirmado' WHERE id = '${f.dev}'`);
+ok((await conv(f.dev)).length === 0, "Ficha de teste (desenvolvedor) nunca gera conversão");
+let etapaMesmoComFalha = null;
+await db.transaction(async (tx) => {
+  await tx.exec("ALTER TABLE crm_conversoes_ads ADD CONSTRAINT teste_falha_fila CHECK (false) NOT VALID");
+  await tx.exec(`UPDATE crm_atribuicao_leads SET gclid = 'EAI-caio' WHERE ficha_id = '${f.caio}'`);
+  await tx.exec(`UPDATE fichas_clientes SET etapa_funil = 'horario_confirmado' WHERE id = '${f.caio}'`);
+  etapaMesmoComFalha = (await tx.query(`SELECT etapa_funil FROM fichas_clientes WHERE id = '${f.caio}'`)).rows[0].etapa_funil;
+  throw new Error("desfaz");
+}).catch(() => {});
+ok(etapaMesmoComFalha === "horario_confirmado", "Falha na fila de conversões nunca impede salvar a ficha");
+
+// Quem vê a fila.
+const filaDe = async (quem) => (await como(quem, "SELECT ficha_id FROM crm_conversoes_ads")).rows.map((r) => r.ficha_id);
+ok((await filaDe("mkt")).length === 3 && (await filaDe("fernanda")).length === 3, "Marketing e sócia veem a fila inteira (sem dado pessoal)");
+ok((await filaDe("caio")).every((x) => x === fG) && (await filaDe("caio")).length === 2 && (await filaDe("karolina")).every((x) => x === fM),
+  "Advogado vê só os disparos das próprias fichas");
+ok((await filaDe("dev")).length === 0 && (await como("mkt", "SELECT * FROM crm_atribuicao_leads WHERE ficha_id = $1", [f.dev])).rows.length === 0,
+  "Isolamento: marketing não vê a origem das fichas de teste; desenvolvedor não vê a fila real");
+const idErro = (await db.query(`UPDATE crm_conversoes_ads SET status_envio = 'erro', erro_tecnico = 'meta_http_400', tentativas = 3
+  WHERE ficha_id = '${fM}' RETURNING id`)).rows[0].id;
+ok(/permission denied/i.test((await como("mkt", "UPDATE crm_conversoes_ads SET status_envio = 'pendente'")).erro ?? ""), "Marketing não altera a fila direto (só pela RPC)");
+ok(/42501|marketing/i.test((await como("caio", "SELECT crm_conversoes_reprocessar(NULL)")).erro ?? ""), "Advogado não reprocessa disparos");
+const repro = await como("mkt", "SELECT crm_conversoes_reprocessar(ARRAY[$1]::uuid[]) AS n", [idErro]);
+ok(repro.erro === null && repro.rows[0]?.n === 1, `Marketing reprocessa disparo com erro${repro.erro ? " — " + repro.erro : ""}`);
+ok((await db.query(`SELECT status_envio, tentativas, erro_tecnico FROM crm_conversoes_ads WHERE id = '${idErro}'`)).rows
+  .every((r) => r.status_envio === "pendente" && r.tentativas === 0 && r.erro_tecnico === null)
+  && (await db.query(`SELECT qtd FROM crm_marketing_auditoria WHERE acao = 'reprocessar' AND quem = '${adv.mkt}'`)).rows[0]?.qtd === 1,
+  "Reprocessamento devolve à fila e fica auditado");
+
+// Worker (service_role): reserva e conclui; o CRM não consegue.
+const lote = await comoServico("SELECT * FROM crm_conversoes_retirar(10)");
+ok(lote.length === 3 && lote.every((r) => Object.keys(r).sort().join(",") === "click_id,criado_em,event_id,evento,id,plataforma,valor_conversao"),
+  "Worker reserva o lote só com click_id, evento, event_id, horário e valor");
+ok((await comoServico("SELECT * FROM crm_conversoes_retirar(10)")).length === 0, "Lote reservado não é pego de novo por outra execução");
+await comoServico("SELECT crm_conversoes_concluir($1, 'enviado', NULL)", [lote[0].id]);
+await comoServico("SELECT crm_conversoes_concluir($1, 'reagendar', 'meta_http_500')", [lote[1].id]);
+await comoServico("SELECT crm_conversoes_concluir($1, 'erro', 'payload com telefone 5566999990000')", [lote[2].id]);
+const fim = Object.fromEntries((await db.query("SELECT id, status_envio, erro_tecnico, enviado_em FROM crm_conversoes_ads")).rows.map((r) => [r.id, r]));
+ok(fim[lote[0].id].status_envio === "enviado" && fim[lote[0].id].enviado_em && fim[lote[1].id].status_envio === "pendente"
+  && fim[lote[2].id].status_envio === "erro" && fim[lote[2].id].erro_tecnico === null,
+  "Concluir: enviado, reagendado e erro; texto livre nunca vira erro_tecnico");
+ok(/permission denied/i.test((await como("fernanda", "SELECT * FROM crm_conversoes_retirar(10)")).erro ?? ""), "Sócia não executa o worker pela API");
+
+console.log("\n8g. Formulários externos e campanhas (v14): construtor de sócio/marketing; respostas só do sócio");
+const svcUm = async (sql, params = []) => (await comoServico(sql, params))[0];
+const PERG = (tipo, texto, extra = {}) => ({ tipo, texto_pergunta: texto, obrigatoria: true, opcoes: [], ...extra });
+const formBase = {
+  slug: "teste-execucao", titulo: "Teste de execução fiscal", subtitulo: "Responda rápido", status: "no_ar",
+  area_juridica: "tributario", pontuacao_minima: 2, usar_pixel_global: false, meta_pixel_id: "111111111111",
+  meta_test_event_code: "TEST12345", google_sheets_ativo: true,
+  google_sheets_webhook_url: "https://script.google.com/macros/s/AKfycbx_teste_1234567890abcdef/exec",
+  config_aparencia: { cor: "#0f766e", tema: "claro" },
+};
+const perguntasBase = [
+  { ...PERG("nome", "Seu nome?"), ordem: 1 },
+  { ...PERG("multipla_escolha", "Valor da dívida?"), ordem: 2, opcoes: [
+    { rotulo: "Até R$ 50 mil", pontos: 0 }, { rotulo: "Acima de R$ 100 mil", pontos: 3 }, { rotulo: "Sou pessoa física", pontos: 0, desqualifica: true }] },
+  { ...PERG("texto_longo", "Conte o caso"), ordem: 3, obrigatoria: false },
+  { ...PERG("telefone", "Seu WhatsApp?"), ordem: 4 },
+];
+const salvarForm = (quem, form, perguntas, regras = []) =>
+  como(quem, "SELECT crm_formulario_salvar(NULL, $1::jsonb, $2::jsonb, $3::jsonb) AS id",
+    [JSON.stringify(form), JSON.stringify(perguntas), JSON.stringify(regras)]);
+const fMkt = await salvarForm("mkt", formBase, perguntasBase, [{ pergunta_ordem: 2, operador: "igual", valor: "Até R$ 50 mil", acao: "desqualificar" }]);
+const formId = fMkt.rows[0]?.id;
+ok(fMkt.erro === null && formId, `Marketing cria formulário com perguntas e regra${fMkt.erro ? " — " + fMkt.erro : ""}`);
+ok((await db.query("SELECT criado_por FROM crm_formularios WHERE id = $1", [formId])).rows[0]?.criado_por === adv.mkt, "Autoria do formulário vem do JWT");
+ok(/42501|marketing/i.test((await salvarForm("caio", { ...formBase, slug: "caio-form" }, perguntasBase)).erro ?? ""), "Advogado não cria formulário");
+ok((await salvarForm("mkt", { ...formBase, slug: "sem-contato" }, [{ ...PERG("texto_curto", "Oi?"), ordem: 1 }])).erro !== null,
+  "Formulário só vai ao ar com perguntas de nome e telefone");
+ok((await salvarForm("mkt", { ...formBase, slug: "planilha-ssrf", google_sheets_webhook_url: "https://evil.example/exec" }, perguntasBase)).erro !== null,
+  "Webhook do Google Sheets só aceita URL do Apps Script (anti-SSRF)");
+ok((await salvarForm("mkt", { ...formBase, slug: "campo-extra", criado_por: adv.caio }, perguntasBase)).erro !== null, "Campo fora da lista é recusado");
+ok((await como("caio", "SELECT id FROM crm_formularios")).rows.length === 0 && (await como("dev", "SELECT id FROM crm_formularios")).rows.length === 0,
+  "Advogado e desenvolvedor não veem formulários");
+
+const pub = (await svcUm("SELECT crm_form_publico('teste-execucao') AS r")).r;
+ok(pub?.perguntas?.length === 4 && !JSON.stringify(pub).includes("pontos") && pub.perguntas.every((q) => q.opcoes.every((o) => typeof o === "string"))
+  && pub.meta_pixel_id === "111111111111" && !("meta_test_event_code" in pub),
+  "Definição pública: sem pontuação, regras nem código de teste");
+ok((await svcUm("SELECT crm_form_publico('diagnostico-divida-tributaria') AS r")).r === null, "Rascunho não é público");
+for (const fn of ["crm_form_publico('teste-execucao')", "crm_form_enviar('x', '{}')", "crm_segredo_ler('global')"]) {
+  ok(/permission denied/i.test((await como("anon", `SELECT ${fn}`)).erro ?? "") && /permission denied/i.test((await como("fernanda", `SELECT ${fn}`)).erro ?? ""),
+    `${fn.split("(")[0]}: só a service_role`);
+}
+
+const sess = (n) => `sessao_teste_${String(n).padStart(2, "0")}_abcdefghijklmnopqrstuv`;
+const idsPerg = Object.fromEntries((await db.query("SELECT ordem, id FROM crm_formulario_perguntas WHERE formulario_id = $1", [formId])).rows.map((r) => [r.ordem, r.id]));
+const resp = (valor, extra = {}) => JSON.stringify({ [idsPerg[1]]: "Maria Lead", [idsPerg[2]]: valor, [idsPerg[4]]: "(66) 99876-5432", ...extra });
+ok((await svcUm("SELECT crm_form_visita('teste-execucao', $1, $2::jsonb) AS r",
+  [sess(1), JSON.stringify({ utm_campaign: "camp-x", utm_source: "google", gclid: "EAIaIQ-form_1", fbclid: "<script>" })])).r === true, "Visita registrada");
+await svcUm("SELECT crm_form_visita('teste-execucao', $1, '{}') AS r", [sess(2)]);
+await svcUm("SELECT crm_form_visita('teste-execucao', $1, '{}') AS r", [sess(3)]);
+await svcUm("SELECT crm_form_visita('teste-execucao', $1, '{}') AS r", [sess(4)]);
+ok((await svcUm("SELECT crm_form_visita('nao-existe', $1, '{}') AS r", [sess(9)])).r === false, "Slug inexistente não conta visita");
+await svcUm("SELECT crm_form_progresso($1, 2) AS r", [sess(4)]);
+const s1 = (await db.query("SELECT fbclid, gclid, status_submissao FROM crm_formulario_submissoes WHERE sessao_token = $1", [sess(1)])).rows[0];
+ok(s1?.fbclid === null && s1?.gclid === "EAIaIQ-form_1", "Identificador de clique fora do formato vira NULL");
+const s4 = (await db.query("SELECT status_submissao, respostas FROM crm_formulario_submissoes WHERE sessao_token = $1", [sess(4)])).rows[0];
+ok(s4?.status_submissao === "incompleto" && JSON.stringify(s4.respostas) === "{}", "Abandono conta como incompleto e não grava resposta (LGPD)");
+
+const desq = (await svcUm("SELECT crm_form_enviar($1, $2::jsonb) AS r", [sess(2), resp("Sou pessoa física")])).r;
+ok(desq?.status === "desqualificado" && desq?.redirecionar === false && desq?.capi === null, "Opção que desqualifica: sem WhatsApp e sem CAPI");
+const pouco = (await svcUm("SELECT crm_form_enviar($1, $2::jsonb) AS r", [sess(3), resp("Até R$ 50 mil")])).r;
+ok(pouco?.status === "desqualificado", "Regra 'igual → desqualificar' funciona");
+const fichasAntes = (await db.query("SELECT count(*)::int AS n FROM fichas_clientes")).rows[0].n;
+const qual = (await svcUm("SELECT crm_form_enviar($1, $2::jsonb) AS r", [sess(1),
+  resp("Acima de R$ 100 mil", { [idsPerg[3]]: "Fui citado. Meu CPF é 529.982.247-25." })])).r;
+ok(qual?.status === "qualificado" && qual?.redirecionar === true && /^[A-Z0-9]{6}$/.test(qual?.ref ?? "") && qual?.telefone === "5566998765432",
+  `Pontuação suficiente qualifica${qual?.motivo ? " — " + qual.motivo : ""}`);
+ok(qual?.capi?.test_event_code === "TEST12345" && qual?.capi?.pixel_id === "111111111111" && qual?.sheets_url?.startsWith("https://script.google.com/"),
+  "Envio devolve pixel, test_event_code e planilha para a Edge");
+const fForm = (await db.query("SELECT f.*, a.canal, a.gclid, a.utm_campaign FROM fichas_clientes f JOIN crm_atribuicao_leads a ON a.ficha_id = f.id WHERE f.telefone = '5566998765432'")).rows[0] ?? {};
+ok(fForm.advogado_id === null && fForm.origem_cadastro === "formulario" && fForm.area_identificada === "tributario"
+  && fForm.canal === "google_ads" && fForm.gclid === "EAIaIQ-form_1" && fForm.utm_campaign === "camp-x",
+  "Lead qualificado vira ficha sem responsável da área, com origem e gclid/UTM");
+ok(fForm.resumo_fatos?.includes("[documento removido]") && !fForm.resumo_fatos.includes("529.982.247-25"), "CPF digitado no texto livre não é gravado");
+const repetido = (await svcUm("SELECT crm_form_enviar($1, $2::jsonb) AS r", [sess(1), resp("Acima de R$ 100 mil")])).r;
+ok(repetido?.repetido === true && (await db.query("SELECT count(*)::int AS n FROM fichas_clientes")).rows[0].n === fichasAntes + 1,
+  "Reenvio da mesma sessão não cria outra ficha");
+ok(ids(await como("caio", "SELECT id FROM fichas_clientes")).has(fForm.id) && !ids(await como("mkt", "SELECT id FROM fichas_clientes")).has(fForm.id),
+  "Titular da área vê o lead do formulário; marketing não");
+
+const met = ((await como("mkt", "SELECT crm_formularios_metricas() AS r")).rows[0]?.r ?? []).find((m) => m.formulario_id === formId);
+ok(met?.visitas === 4 && met?.incompletos === 1 && met?.leads === 3 && met?.qualificados === 1 && Object.keys(met).length === 6,
+  `Métricas agregadas: visitas, incompletos, leads e qualificados${met ? " — " + JSON.stringify(met) : ""}`);
+ok(/42501|marketing/i.test((await como("caio", "SELECT crm_formularios_metricas()")).erro ?? ""), "Advogado não vê métricas de formulários");
+ok((await como("mkt", "SELECT * FROM crm_formulario_submissoes")).rows.length === 0, "Marketing não lê respostas individuais");
+ok((await como("fernanda", "SELECT nome_lead, respostas FROM crm_formulario_submissoes WHERE status_submissao = 'qualificado'")).rows[0]?.nome_lead === "Maria Lead",
+  "Sócia lê as respostas");
+ok((await como("caio", "SELECT * FROM crm_formulario_submissoes")).rows.length === 0, "Advogado não lê respostas de formulário");
+ok(/permission denied/i.test((await como("mkt", "DELETE FROM crm_formulario_submissoes")).erro ?? ""), "Ninguém do CRM apaga respostas");
+ok((await como("mkt", "DELETE FROM crm_formularios WHERE id = $1", [formId])).erro !== null, "Formulário com respostas não pode ser excluído (pausar)");
+
+const tok = "EAABtokenFicticioDeTesteCAPI1234";
+const defMkt = await como("mkt", "SELECT crm_segredo_definir(NULL, $1) AS r", [tok]);
+ok(defMkt.erro === null && defMkt.rows[0]?.r?.token_configurado === true && defMkt.rows[0]?.r?.final === "••••1234" && !JSON.stringify(defMkt.rows[0]?.r).includes(tok),
+  "Token da CAPI gravado: o CRM recebe só 'configurado' e os 4 últimos caracteres");
+ok((await como("fernanda", "SELECT crm_segredo_status(NULL) AS r")).rows[0]?.r?.token_configurado === true, "Sócia vê que o token está configurado");
+ok(/permission denied/i.test((await como("mkt", "SELECT * FROM crm_integracoes_segredos")).erro ?? "")
+  && /permission denied/i.test((await como("fernanda", "SELECT valor FROM crm_integracoes_segredos")).erro ?? ""), "Ninguém do CRM lê o token (nem a sócia)");
+ok(/42501|marketing/i.test((await como("caio", "SELECT crm_segredo_definir(NULL, $1)", [tok])).erro ?? ""), "Advogado não grava token");
+ok((await como("mkt", "SELECT crm_segredo_definir(NULL, 'curto')")).erro !== null, "Token fora do formato é recusado");
+ok((await svcUm("SELECT crm_segredo_ler('global') AS r")).r === tok, "A Edge (service_role) lê o token");
+
+// Continuidade no bot: o lead chama no WhatsApp e o atendimento cai na ficha do formulário.
+await svcUm("SELECT dfu_receber('5566998765432', 'wamid.form.1', 'Olá! [Ref: ABC123]', 'texto', 'Maria') AS r");
+ok((await db.query("SELECT ficha_id FROM dfu_atendimentos WHERE telefone = '5566998765432'")).rows[0]?.ficha_id === fForm.id,
+  "Atendimento do bot é ligado à ficha do formulário (sem ficha duplicada)");
+
+const painelMk = (await como("mkt", "SELECT crm_marketing_painel(now() - interval '30 days', now() + interval '1 day') AS r")).rows[0]?.r ?? {};
+const painelSo = (await como("fernanda", "SELECT crm_marketing_painel(now() - interval '30 days', now() + interval '1 day') AS r")).rows[0]?.r ?? {};
+ok(painelMk.mostra_valor === false && painelMk.por_campanha.every((c) => c.valor_fechado === null) && painelMk.por_canal.every((c) => c.valor_fechado === null),
+  "Painel: marketing não recebe o valor contratado");
+ok(painelSo.mostra_valor === true && painelSo.por_campanha.some((c) => Number(c.valor_fechado) === 5000), "Painel: sócia recebe o valor contratado");
+
+console.log("\n8h. Disponibilidade, bloqueio estrito, 2 alternativas e aviso no WhatsApp (v15)");
+const tz = "America/Sao_Paulo";
+const seg = (await db.query(`SELECT (date_trunc('week', now() AT TIME ZONE '${tz}') + interval '14 days')::date::text AS d`)).rows[0].d;
+const ter = (await db.query(`SELECT ($1::date + 1)::text AS d`, [seg])).rows[0].d;
+const dom = (await db.query(`SELECT ($1::date - 1)::text AS d`, [seg])).rows[0].d;
+const em = async (dia, hhmm) => (await db.query(`SELECT (($1::date + $2::time) AT TIME ZONE '${tz}') AS t`, [dia, hhmm])).rows[0].t;
+const dia = (d, extra = {}) => ({ dia_semana: d, ativo: d >= 1 && d <= 5, hora_inicio: "08:00", hora_fim: "18:00", tem_pausa_almoco: false, ...extra });
+const gradeCaio = [0, 1, 2, 3, 4, 5, 6].map((d) => dia(d, d === 1 ? { tem_pausa_almoco: true, almoco_inicio: "12:00", almoco_fim: "13:00" } : {}));
+const salvarGrade = (quem, advId, dias, dur = 60) => como(quem, "SELECT crm_disponibilidade_salvar($1, $2::jsonb, $3, 6) AS n", [advId, JSON.stringify(dias), dur]);
+const g1 = await salvarGrade("caio", adv.caio, gradeCaio);
+ok(g1.erro === null && g1.rows[0]?.n === 7, `Advogado salva a própria grade (seg com almoço, ter contínua)${g1.erro ? " — " + g1.erro : ""}`);
+const view = (await como("caio", "SELECT dia_semana, tem_pausa_almoco FROM advogado_disponibilidade_semanal WHERE advogado_id = $1 ORDER BY dia_semana", [adv.caio])).rows;
+ok(view.length === 7 && view[1].tem_pausa_almoco === true && view[2].tem_pausa_almoco === false, "View advogado_disponibilidade_semanal: uma linha por dia");
+ok((await salvarGrade("caio", adv.caio, [dia(1, { tem_pausa_almoco: true, almoco_inicio: "07:00", almoco_fim: "08:30" })])).erro !== null,
+  "Almoço precisa estar dentro do expediente");
+for (const [quem, alvo, desc] of [["ana", adv.ana, "Estagiária não edita a própria grade"], ["mkt", adv.mkt, "Marketing não edita grade"],
+  ["caio", adv.fernanda, "Advogado não edita a grade de outro"], ["fernanda", adv.dev, "Sócia não edita a grade da conta de desenvolvedor"]]) {
+  ok(/42501|permiss/i.test((await salvarGrade(quem, alvo, [dia(1)])).erro ?? ""), desc);
+}
+ok((await como("ana", "INSERT INTO disponibilidade_advogados (advogado_id, dia_semana, hora_inicio, hora_fim) VALUES ($1, 2, '08:00', '18:00')", [adv.ana])).erro !== null,
+  "Estagiária também não grava a grade direto na tabela");
+ok((await salvarGrade("fernanda", adv.karolina, [dia(1), dia(2)])).erro === null, "Sócia edita a grade de outro advogado");
+ok((await salvarGrade("dev", adv.dev, [dia(1)])).erro === null, "Desenvolvedor edita a própria grade (teste)");
+
+const livre = async (quem, dia_, hhmm) => (await como(quem, "SELECT verificar_advogado_disponivel($1, $2) AS r", [adv.caio, await em(dia_, hhmm)])).rows[0]?.r;
+ok(await livre("caio", seg, "12:30") === false && await livre("caio", ter, "12:30") === true, "Almoço bloqueia na segunda; terça é atendimento contínuo");
+ok(await livre("caio", seg, "07:59") === false && await livre("caio", seg, "08:00") === true && await livre("caio", seg, "17:59") === true
+  && await livre("caio", seg, "18:00") === false, "Expediente estrito [entrada, saída)");
+ok(await livre("caio", dom, "10:00") === false, "Dia sem atendimento bloqueia");
+ok(/42501|acesso/i.test((await como("mkt", "SELECT verificar_advogado_disponivel($1)", [adv.caio])).erro ?? "")
+  && /42501|acesso/i.test((await como("karolina", "SELECT verificar_advogado_disponivel($1)", [adv.caio])).erro ?? ""),
+  "Marketing e outro advogado não consultam a disponibilidade do Caio");
+const aus = await como("caio", "INSERT INTO advogado_ausencias (advogado_id, titulo, data_inicio, data_fim) VALUES ($1, 'Audiência', $2, $3) RETURNING criado_por",
+  [adv.caio, await em(ter, "14:00"), await em(ter, "16:00")]);
+ok(aus.erro === null && aus.rows[0]?.criado_por === adv.caio && await livre("caio", ter, "15:00") === false, "Ausência pontual bloqueia o período");
+ok((await como("caio", "INSERT INTO advogado_ausencias (advogado_id, titulo, data_inicio, data_fim) VALUES ($1, 'x y', now(), now() + interval '1 hour')", [adv.karolina])).erro !== null
+  && (await como("fernanda", "INSERT INTO advogado_ausencias (advogado_id, titulo, data_inicio, data_fim) VALUES ($1, 'Férias', $2, $3)",
+    [adv.karolina, await em(ter, "08:00"), await em(ter, "09:00")])).erro === null, "Ausência: advogado só a própria; sócia de qualquer um");
+ok((await como("ana", "INSERT INTO advogado_ausencias (advogado_id, titulo, data_inicio, data_fim) VALUES ($1, 'Prova', now(), now() + interval '1 hour')", [adv.ana])).erro !== null,
+  "Estagiária não cria ausência");
+const st = (await como("caio", "SELECT crm_status_disponibilidade($1) AS r", [adv.caio])).rows[0]?.r;
+ok(["disponivel", "almoco", "em_reuniao", "ausente", "fora_expediente"].includes(st?.status), `Status ao vivo do advogado (${st?.status})`);
+
+const alt = async (quem, dia_, hhmm) => (await como(quem, "SELECT opcao, to_char(inicio AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI') AS h, exibicao FROM crm_sugerir_horarios_alternativos($1, $2)",
+  [adv.caio, await em(dia_, hhmm)])).rows;
+const a1 = await alt("caio", seg, "10:00");
+ok(a1.length === 2 && a1[0].opcao === 1 && a1[0].h === "11:00" && a1[1].h === "13:00", `Exatamente 2 opções, pulando o almoço (${a1.map((x) => x.h).join(", ")})`);
+const a2 = await alt("caio", ter, "13:00");
+ok(a2.length === 2 && a2[0].h === "16:00" && a2[1].h === "17:00", `2 opções pulando a ausência (${a2.map((x) => x.h).join(", ")})`);
+const a3 = await alt("caio", seg, "17:00");
+ok(a3.length === 2 && a3[0].exibicao.startsWith(ter.split("-").reverse().join("/")) && a3[0].h === "08:00", "Fim do expediente: as opções passam para o próximo dia útil");
+
+const agendar = (quem, advId, ficha, dia_, hhmm, h2) => em(dia_, hhmm).then(async (ini) => como(quem,
+  "INSERT INTO agenda_advogados (advogado_id, ficha_id, titulo_evento, area_juridica, data_hora_inicio, data_hora_fim) VALUES ($1, $2, 'Reunião', 'tributario', $3, $4) RETURNING id",
+  [advId, ficha, ini, await em(dia_, h2)]));
+ok(/indispon/i.test((await agendar("caio", adv.caio, f.caio, seg, "12:00", "13:00")).erro ?? ""), "Bloqueio estrito: reunião com cliente no almoço é recusada");
+ok(/indispon/i.test((await agendar("caio", adv.caio, f.caio, seg, "18:00", "19:00")).erro ?? ""), "Bloqueio estrito: fora do expediente é recusada");
+ok(/indispon/i.test((await agendar("caio", adv.caio, f.caio, ter, "14:00", "15:00")).erro ?? ""), "Bloqueio estrito: durante ausência é recusada");
+ok((await agendar("caio", adv.caio, null, seg, "12:00", "13:00")).erro === null, "Compromisso sem cliente (interno) não é bloqueado");
+ok((await agendar("kayo", adv.kayo, f.kayo, seg, "21:00", "22:00")).erro === null, "Advogado sem grade configurada: comportamento antigo (sem bloqueio)");
+const r11 = await agendar("caio", adv.caio, f.caio, seg, "11:00", "12:00");
+ok(r11.erro === null, `Reunião dentro da grade é aceita${r11.erro ? " — " + r11.erro : ""}`);
+const a4 = await alt("caio", seg, "10:00");
+ok(a4.length === 2 && a4[0].h === "13:00" && a4[1].h === "14:00", `Alternativas pulam reunião já marcada (${a4.map((x) => x.h).join(", ")})`);
+
+// n8n: 2 alternativas gravadas no formato do dfu_ofertar e confirmadas pelo dfu_confirmar atual.
+const telAlt = "5566991112222";
+await svcUm("SELECT dfu_receber($1, 'wamid.alt.1', 'Oi', 'texto', 'Cliente Alt') AS r", [telAlt]);
+await db.query(`UPDATE dfu_atendimentos SET area = 'tributario', advogado_id = $2::uuid, status = 'aguardando_horario',
+  slots_oferecidos = jsonb_build_array(jsonb_build_object('opcao', 1, 'inicio', $3::timestamptz)) WHERE telefone = $1`, [telAlt, adv.caio, await em(seg, "10:00")]);
+const oferta = (await svcUm("SELECT crm_ofertar_alternativas($1) AS r", [telAlt])).r;
+ok(oferta?.ok === true && oferta.slots.length === 2 && oferta.slots.every((s) => s.advogado_id === adv.caio && s.opcao && s.inicio && s.fim && s.exibicao),
+  `crm_ofertar_alternativas grava 2 opções no formato do dfu_ofertar${oferta?.motivo ? " — " + oferta.motivo : ""}`);
+const conf = (await svcUm("SELECT dfu_confirmar($1, 2) AS r", [telAlt])).r;
+ok(conf?.ok === true, `dfu_confirmar(telefone, 2) atual fecha a alternativa${conf?.motivo ? " — " + conf.motivo : ""}`);
+ok(/permission denied/i.test((await como("fernanda", "SELECT crm_ofertar_alternativas($1)", [telAlt])).erro ?? ""), "crm_ofertar_alternativas: só a service_role");
+const telAlm = "5566993334444";
+await svcUm("SELECT dfu_receber($1, 'wamid.alm.1', 'Oi', 'texto', 'Cliente Almoço') AS r", [telAlm]);
+await db.query(`UPDATE dfu_atendimentos SET area = 'tributario', advogado_id = $2::uuid, status = 'aguardando_horario', slots_expiram_em = now() + interval '30 minutes',
+  slots_oferecidos = jsonb_build_array(jsonb_build_object('opcao', 1, 'advogado_id', $2::uuid::text, 'inicio', $3::timestamptz, 'fim', $4::timestamptz)) WHERE telefone = $1`,
+  [telAlm, adv.caio, await em(seg, "12:00"), await em(seg, "13:00")]);
+const confAlm = (await svcUm("SELECT dfu_confirmar($1, 1) AS r", [telAlm])).r;
+ok(confAlm?.ok === false && confAlm?.motivo === "ocupado", "Bot tentando confirmar no almoço recebe {ok:false, motivo:'ocupado'} (contrato do n8n mantido)");
+
+// Preferências e aviso de reunião no WhatsApp pessoal.
+const pref = (quem, advId, w, canal = "google_meet", local = "https://meet.google.com/abc-defg-hij") =>
+  como(quem, `INSERT INTO advogado_preferencias (advogado_id, whatsapp_notificacao, canal_reuniao_padrao, local_ou_link_padrao) VALUES ($1, $2, $3, $4)
+    ON CONFLICT (advogado_id) DO UPDATE SET whatsapp_notificacao = EXCLUDED.whatsapp_notificacao, canal_reuniao_padrao = EXCLUDED.canal_reuniao_padrao,
+    local_ou_link_padrao = EXCLUDED.local_ou_link_padrao`, [advId, w, canal, local]);
+ok((await pref("caio", adv.caio, "5566999001122")).erro === null && (await pref("ana", adv.ana, "5566999003344", "presencial", "Rua A, 10")).erro === null,
+  "Advogado e estagiária cadastram o próprio WhatsApp de aviso");
+ok((await pref("mkt", adv.mkt, "5566999005566")).erro !== null && (await pref("caio", adv.karolina, "5566999007788")).erro !== null,
+  "Marketing não cadastra; advogado não altera o de outro");
+ok((await pref("caio", adv.caio, "123")).erro !== null && (await pref("caio", adv.caio, "5566999001122", "whatsapp", "javascript:alert(1)")).erro !== null
+  && (await pref("caio", adv.caio, "5566999001122", "whatsapp", "http://inseguro.example")).erro !== null, "WhatsApp e link validados (sem javascript: nem http)");
+const reuniao2 = await agendar("caio", adv.caio, f.caio, ter, "17:00", "18:00");
+const notifs = async (agenda) => (await db.query("SELECT status_envio, inicio FROM crm_notificacoes_reuniao WHERE agenda_id = $1 ORDER BY criado_em", [agenda])).rows;
+ok((await notifs(reuniao2.rows[0]?.id)).length === 1 && (await notifs(reuniao2.rows[0]?.id))[0].status_envio === "pendente", "Reunião marcada gera aviso pendente");
+await como("caio", "UPDATE agenda_advogados SET status = 'confirmado' WHERE id = $1", [reuniao2.rows[0]?.id]);
+ok((await notifs(reuniao2.rows[0]?.id)).length === 1, "Confirmar o mesmo horário não duplica o aviso");
+await como("caio", "UPDATE agenda_advogados SET data_hora_inicio = $2, data_hora_fim = $3 WHERE id = $1", [reuniao2.rows[0]?.id, await em(ter, "16:00"), await em(ter, "17:00")]);
+ok((await notifs(reuniao2.rows[0]?.id)).length === 2, "Remarcar gera novo aviso");
+const rKarol = await agendar("karolina", adv.karolina, f.karol, ter, "10:00", "11:00");
+ok((await notifs(rKarol.rows[0]?.id))[0]?.status_envio === "sem_whatsapp_configurado", "Sem WhatsApp cadastrado: 'sem_whatsapp_configurado'");
+const rDev = await como("dev", "INSERT INTO agenda_advogados (advogado_id, ficha_id, titulo_evento, area_juridica, data_hora_inicio) VALUES ($1, $2, 'Teste', 'civil', now() + interval '3 days') RETURNING id", [adv.dev, f.dev]);
+ok(rDev.erro === null && (await notifs(rDev.rows[0]?.id)).length === 0, "Conta de desenvolvedor não gera aviso real");
+const notifCaio = (await db.query("SELECT id FROM crm_notificacoes_reuniao WHERE advogado_id = $1", [adv.caio])).rows.map((r) => r.id);
+ok((await como("caio", "SELECT id FROM crm_notificacoes_reuniao")).rows.length >= notifCaio.length && (await como("fernanda", "SELECT id FROM crm_notificacoes_reuniao WHERE advogado_id = $1", [adv.caio])).rows.length === notifCaio.length
+  && (await como("karolina", "SELECT id FROM crm_notificacoes_reuniao WHERE advogado_id = $1", [adv.caio])).rows.length === 0
+  && (await como("mkt", "SELECT id FROM crm_notificacoes_reuniao")).rows.length === 0, "Avisos: o advogado e a sócia veem; outro advogado e marketing não");
+const fila = await comoServico("SELECT * FROM crm_notificacoes_retirar(50)");
+const ativo = fila.find((n) => n.agenda_ativa && n.whatsapp === "5566999001122");
+ok(ativo && ativo.cliente_nome === "Cliente Caio" && ativo.cliente_telefone === "5566900000000" && ativo.area === "tributario"
+  && ativo.canal === "google_meet" && ativo.local_ou_link === "https://meet.google.com/abc-defg-hij" && ativo.advogado_nome.startsWith("Caio"),
+  "Worker recebe quando, cliente, telefone, área, canal e link para montar a mensagem");
+ok(fila.some((n) => !n.agenda_ativa), "Aviso do horário antigo (remarcado) vem marcado como inativo");
+await comoServico("SELECT crm_notificacoes_concluir($1, 'enviado', NULL)", [ativo.id]);
+const reenvio = await como("caio", "SELECT crm_notificacao_reenviar($1) AS s", [ativo.id]);
+ok(reenvio.erro === null && reenvio.rows[0]?.s === "pendente", `Reenvio manual devolve o aviso à fila${reenvio.erro ? " — " + reenvio.erro : ""}`);
+ok(/42501|encontrado/i.test((await como("karolina", "SELECT crm_notificacao_reenviar($1)", [ativo.id])).erro ?? ""), "Outro advogado não reenvia aviso do Caio");
+ok(/permission denied/i.test((await como("fernanda", "SELECT * FROM crm_notificacoes_retirar(5)")).erro ?? ""), "Worker de avisos: só a service_role");
+
+// dfu_ofertar não oferece almoço: grade de 12h às 14h com almoço das 12h às 13h em todos os dias.
+await salvarGrade("caio", adv.caio, [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dia_semana: d, ativo: true, hora_inicio: "12:00", hora_fim: "14:00",
+  tem_pausa_almoco: true, almoco_inicio: "12:00", almoco_fim: "13:00" })), 60);
+const telOf = "5566995556666";
+await svcUm("SELECT dfu_receber($1, 'wamid.of.1', 'Oi', 'texto', 'Cliente Oferta') AS r", [telOf]);
+await db.query("UPDATE dfu_atendimentos SET area = 'tributario' WHERE telefone = $1", [telOf]);
+const of = (await svcUm("SELECT dfu_ofertar($1) AS r", [telOf])).r;
+const horas = (of?.slots ?? []).map((s) => new Date(s.inicio).toLocaleTimeString("pt-BR", { timeZone: tz, hour: "2-digit", minute: "2-digit" }));
+ok(of?.ok === true && horas.length > 0 && horas.every((h) => h === "13:00"), `dfu_ofertar não oferece o almoço (${horas.join(", ")})`);
+
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;
 ok(semRls.length === 0, `Todas as tabelas do public com RLS${semRls.length ? ": faltam " + semRls.map((r) => r.relname).join(", ") : ""}`);
@@ -385,7 +793,12 @@ ok(gatilhoAuth.length === 0, `Nenhuma função de gatilho SECURITY DEFINER expos
 const PERMITIDAS = new Set(["pode_acessar_ficha", "advogado_atual_id", "crm_cargo_atual", "crm_pode_acessar_ficha_id", "crm_pode_excluir",
   "crm_pode_acessar_objeto", "crm_titular_da_area", "crm_pode_acessar_atendimento", "crm_atendimento_assumir", "crm_atendimento_responder",
   "crm_atendimento_transferir", "crm_atendimento_devolver_bot", "crm_atendimento_encerrar", "crm_atendimento_etiquetas", "crm_indicadores",
-  "crm_indicadores_funil", "crm_ficha_assumir", "dfu_assumir_atendimento", "crm_ficha_criar_manual"]);
+  "crm_indicadores_funil", "crm_ficha_assumir", "dfu_assumir_atendimento", "crm_ficha_criar_manual",
+  // v13: autorização de marketing (RLS) e as duas RPCs do painel; todas validam o chamador por dentro.
+  "crm_marketing_ve_ficha", "crm_marketing_painel", "crm_conversoes_reprocessar",
+  // v14/v15: métricas e segredos (sócio/marketing) e disponibilidade/avisos (validam o chamador por dentro).
+  "crm_formularios_metricas", "crm_segredo_definir", "crm_segredo_status", "verificar_advogado_disponivel",
+  "crm_status_disponibilidade", "crm_sugerir_horarios_alternativos", "crm_notificacao_reenviar"]);
 const authExec = (await db.query("SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosecdef AND has_function_privilege('authenticated', p.oid, 'EXECUTE')")).rows.map((r) => r.proname);
 const inesperadas = authExec.filter((n) => !PERMITIDAS.has(n));
 ok(inesperadas.length === 0, `Funções SECURITY DEFINER para authenticated = só a lista aprovada (${authExec.length})${inesperadas.length ? ": inesperadas " + inesperadas.join(", ") : ""}`);

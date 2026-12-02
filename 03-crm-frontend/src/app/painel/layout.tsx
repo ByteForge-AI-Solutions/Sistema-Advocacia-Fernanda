@@ -1,21 +1,27 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { LoaderCircle } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { Sidebar } from "@/components/painel/sidebar";
+import { ROTA_MARKETING, ehMarketing, rotaPermitidaMarketing } from "@/lib/marketing-regras";
 
 /** Área logada: protege todas as rotas /painel/* e exibe o menu lateral. */
 export default function PainelLayout({ children }: LayoutProps<"/painel">) {
   const router = useRouter();
+  const pathname = usePathname();
   const { estado, perfil, sair } = useAuth();
+  // v13: marketing digital só usa o módulo de marketing. A tela das demais rotas nem é montada
+  // (o RLS já não entrega dado jurídico a esse cargo; isto evita telas vazias e chamadas inúteis).
+  const foraDoMarketing = !!perfil && ehMarketing(perfil.cargo) && !rotaPermitidaMarketing(pathname);
 
   useEffect(() => {
     if (estado === "deslogado") router.replace("/login");
-  }, [estado, router]);
+    else if (foraDoMarketing) router.replace(ROTA_MARKETING);
+  }, [estado, foraDoMarketing, router]);
 
-  if (estado !== "autenticado" || !perfil) {
+  if (estado !== "autenticado" || !perfil || foraDoMarketing) {
     return (
       <div className="flex flex-1 items-center justify-center" role="status">
         <LoaderCircle className="size-6 animate-spin text-navy-700" aria-hidden />

@@ -7,6 +7,7 @@ import { AREAS_JURIDICAS, isAreaJuridica } from "@/lib/advogados";
 import { formatarTelefoneBr, salvarEtiquetas, type Atendimento } from "@/lib/atendimentos";
 import { AVISO_DOCUMENTO, contemDocumentoPessoal } from "@/lib/leads";
 import { carregarHistoricoFicha, type HistoricoFicha } from "@/lib/ficha-detalhe";
+import { OrigemMarketingBloco } from "@/components/marketing/origem-marketing-bloco";
 
 const fmtData = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
 const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -201,6 +202,9 @@ export function PainelCliente({
               <p className="text-sm text-slate-500">Ficha não disponível para você.</p>
             )}
           </Bloco>
+
+          {/* v13: canal/campanha de origem e status dos disparos de conversão (some sem dado). */}
+          <OrigemMarketingBloco fichaId={fichaId} />
 
           <Bloco titulo="Reuniões" icone={<CalendarDays className="size-3.5" aria-hidden />}>
             {!hist ? null : hist.reunioes.length === 0 ? (

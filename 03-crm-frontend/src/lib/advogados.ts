@@ -9,8 +9,11 @@ import { supabase } from "@/lib/supabase/client";
  * - desenvolvedor: conta de teste/manutenção. Vê e edita apenas o que está atribuído
  *   ao próprio id (mesmo escopo de um estagiário, sem supervisor). Não deve entrar no
  *   rodízio do bot nem supervisionar ninguém; dados reais de clientes ficam fora do alcance.
+ * - marketing_digital (v13): gestor de tráfego. Só o módulo de marketing (métricas agregadas,
+ *   origem dos leads, disparos e formulários); nada de ficha, relato, conversa ou documento.
+ *   Sem supervisor, fora do rodízio e de pode_acessar_ficha.
  */
-export const CARGOS = ["advogado", "socio", "estagiario", "desenvolvedor"] as const;
+export const CARGOS = ["advogado", "socio", "estagiario", "desenvolvedor", "marketing_digital"] as const;
 export type Cargo = (typeof CARGOS)[number];
 
 /** Titular = atua com carteira própria e pode supervisionar estagiários (advogado ou sócio). */
@@ -38,6 +41,7 @@ export const CARGO_LABEL: Record<Cargo, string> = {
   socio: "Sócio(a)",
   estagiario: "Estagiário(a)",
   desenvolvedor: "Desenvolvedor(a)",
+  marketing_digital: "Marketing digital",
 };
 
 export interface Advogado {
@@ -70,9 +74,9 @@ export function isAreaJuridica(valor: unknown): valor is AreaJuridica {
 }
 
 /**
- * Regras de hierarquia validadas no código (o banco não tem CHECK):
- * - cargo deve ser 'advogado', 'socio', 'estagiario' ou 'desenvolvedor'
- * - titular, sócio e desenvolvedor não têm supervisor; estagiário obrigatoriamente tem
+ * Regras de hierarquia validadas no código (e no banco: CHECK advogados_cargo_valido, v4/v13):
+ * - cargo deve ser 'advogado', 'socio', 'estagiario', 'desenvolvedor' ou 'marketing_digital'
+ * - titular, sócio, desenvolvedor e marketing não têm supervisor; estagiário obrigatoriamente tem
  * Retorna a lista de problemas encontrados (vazia = válido).
  */
 export function validarPerfil(dados: {
@@ -92,6 +96,8 @@ export function validarPerfil(dados: {
     erros.push("Sócio não pode ter supervisor.");
   } else if (dados.cargo === "desenvolvedor" && dados.supervisor_id) {
     erros.push("Desenvolvedor não pode ter supervisor.");
+  } else if (dados.cargo === "marketing_digital" && dados.supervisor_id) {
+    erros.push("Marketing digital não pode ter supervisor.");
   } else if (dados.cargo === "estagiario" && !dados.supervisor_id) {
     erros.push("Estagiário precisa ter um advogado supervisor.");
   }

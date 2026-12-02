@@ -445,3 +445,24 @@ verify_jwt = false
 # conferido de novo dentro da função. Secrets: DATAJUD_API_KEY e CRM_ORIGENS.
 [functions.prospeccao-execucoes]
 verify_jwt = true
+
+# Marketing (v13). Os dois aceitam chamadas sem JWT do Supabase e se protegem no código:
+# - registrar-clique-ads: landing page pública; Origin/CORS só de LANDING_ORIGENS, corpo estrito,
+#   limite por IP (inclusive para pedidos válidos) e nenhum dado pessoal.
+# - disparar-conversao-ads: x-disparo-token (agendador) OU JWT de sócio/marketing_digital,
+#   conferido no banco antes de qualquer limite por IP. Tokens da Meta/Google só como secrets.
+[functions.registrar-clique-ads]
+verify_jwt = false
+
+[functions.disparar-conversao-ads]
+verify_jwt = false
+
+# v14/v15 (sem JWT do Supabase; a proteção é feita no código):
+# - submeter-formulario-campanha: página pública /f/[slug]; Origin/CORS só do CRM, corpo estrito,
+#   limite por IP e por ação, banco só por RPCs da service_role.
+# - notificar-reuniao-advogado: só o agendador, com x-notificacao-token (conferido antes do limite por IP).
+[functions.submeter-formulario-campanha]
+verify_jwt = false
+
+[functions.notificar-reuniao-advogado]
+verify_jwt = false

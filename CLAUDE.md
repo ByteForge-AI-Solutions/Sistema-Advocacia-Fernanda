@@ -21,7 +21,7 @@ Advogados titulares e estagiários do escritório.
 | `id` | UUID PK | `gen_random_uuid()` |
 | `nome` | TEXT NOT NULL | |
 | `email` | TEXT UNIQUE | Usado para vincular ao login (Supabase Auth). O `schema.sql` não preenche, mas os e-mails já foram cadastrados direto no Supabase. |
-| `cargo` | TEXT | `'advogado'` (padrão), `'socio'` (migração v4), `'estagiario'` ou `'desenvolvedor'` (conta de teste, seção 8). A v4 cria o CHECK `advogados_cargo_valido` com os 4 valores |
+| `cargo` | TEXT | `'advogado'` (padrão), `'socio'` (migração v4), `'estagiario'`, `'desenvolvedor'` (conta de teste, seção 8) ou `'marketing_digital'` (v13). O CHECK `advogados_cargo_valido` (v4, ampliado na v13) aceita os 5 valores |
 | `supervisor_id` | UUID FK → `advogados.id` | Preenchido **apenas** para estagiários |
 | `areas_atuacao` | TEXT[] NOT NULL | Valores da lista de áreas abaixo |
 | `ativo` | BOOLEAN | Padrão `true`; inativos não recebem casos |
@@ -180,8 +180,27 @@ Para diagnosticar divergências de estrutura sem a chave secreta: uma consulta R
        - resumo de até 3.000 caracteres;
        - sem CPF/CNPJ em nome ou resumo;
        - no máximo 30 cadastros manuais por pessoa por hora.
-     - Coluna `fichas_clientes.origem_cadastro` (`'manual_crm'` ou NULL para o bot): só a RPC grava, fora do GRANT de UPDATE.
+     - Coluna `fichas_clientes.origem_cadastro` (`'manual_crm'` ou NULL para o bot; `'formulario'` desde a v14): só as RPCs gravam, fora do GRANT de UPDATE.
      - `REVOKE INSERT, DELETE, TRUNCATE ON fichas_clientes FROM anon, authenticated`.
+  13. `20261202_v13_marketing_ads.sql`: atribuição de marketing, conversões offline e cargo `marketing_digital`.
+     - CHECK `advogados_cargo_valido` com 5 cargos. `marketing_digital` fica fora de `pode_acessar_ficha` e do rodízio (listas explícitas).
+     - Tabelas: `crm_integracoes_ads` (ids não secretos, uma linha), `crm_atribuicao_leads` (1:1 com a ficha: canal, `ctwa_clid`, `gclid`, UTMs, anúncio), `crm_conversoes_ads` (fila idempotente, `event_id` = hash), `crm_marketing_auditoria`; só `service_role`: `crm_ponte_cliques` (código `[Ref: XXXXXX]` ↔ `gclid`, 24 h) e `crm_atribuicao_pendente` (origem pelo telefone antes de a ficha existir).
+     - Gatilhos `crm_atribuicao_na_ficha` e `crm_conversao_na_etapa` (AFTER, SECURITY DEFINER, nunca impedem salvar a ficha): Lead = `horario_confirmado` ou depois; ContractClosed = `cliente_ativo`. Ficha de teste não gera conversão.
+     - RPCs do CRM: `crm_marketing_painel` (só agregados) e `crm_conversoes_reprocessar` (auditada, 20/h). Só da `service_role`: `crm_ads_*`, `crm_conversoes_retirar/concluir`.
+  14. `20261202_v14_formularios_campanhas.sql`: formulários externos de qualificação (`/f/[slug]`).
+     - `crm_formularios`, `crm_formulario_perguntas`, `crm_formulario_regras_qualificacao` (construtor: sócio e marketing, RPC atômica `crm_formulario_salvar`, SECURITY INVOKER) e `crm_formulario_submissoes` (**respostas só para sócio**).
+     - Fluxo público só pela Edge, com RPCs da `service_role`: `crm_form_publico` (sem pontos nem regras), `crm_form_visita`, `crm_form_progresso` (**só a etapa**, nada de resposta de quem desistiu) e `crm_form_enviar` (valida, qualifica e, se qualificado, cria ficha **sem responsável** da área, `origem_cadastro = 'formulario'`, com atribuição; mesmo telefone em 24 h reaproveita a ficha; 60 fichas/h por formulário).
+     - Qualificação: opção ou regra "desqualificar" vence; depois regra "qualificar"; por fim, soma de pontos ≥ `pontuacao_minima`.
+     - Continuidade no bot: gatilho `crm_atendimento_liga_formulario` (BEFORE INSERT em `dfu_atendimentos`, sem redefinir `dfu_*`) liga o atendimento à ficha do formulário pelo telefone (7 dias). O `dfu_criar_ficha` então só atualiza essa ficha.
+     - Token da CAPI em `crm_integracoes_segredos` (só `service_role`): o CRM grava por `crm_segredo_definir` e só recebe `token_configurado` + 4 últimos caracteres.
+     - Fecha a v13: `crm_marketing_painel` só devolve o valor contratado para sócio (`mostra_valor`).
+  15. `20261202_v15_disponibilidade_notificacoes.sql`: disponibilidade individual, bloqueio estrito, 2 alternativas e aviso no WhatsApp do advogado.
+     - **A grade continua em `disponibilidade_advogados`** (o bot e o formulário de reunião já a leem), agora com `tem_pausa_almoco`, `almoco_inicio`, `almoco_fim` e `atualizado_em` (CHECK: almoço dentro do expediente). A view `advogado_disponibilidade_semanal` mostra uma linha por dia (a primeira ativa por id, a mesma do bot). Gravação pela RPC `crm_disponibilidade_salvar` (SECURITY INVOKER).
+     - Escrita da grade e de `advogado_ausencias`: o próprio titular/sócio/desenvolvedor ou o sócio para a equipe real. **Estagiário e marketing não editam grade.** `advogado_preferencias` (WhatsApp de aviso, canal e local/link padrão): o próprio (inclusive estagiário) ou o sócio.
+     - Motor único `crm_slot_motivo` (dia, expediente `[entrada, saída)`, almoço, ausência, feriado, agenda). RPCs: `verificar_advogado_disponivel`, `crm_status_disponibilidade` e `crm_sugerir_horarios_alternativos` (**exatamente as 2 próximas opções**, `LIMIT 2`).
+     - **Bot:** `crm_ofertar_alternativas(telefone)` grava as 2 opções em `slots_oferecidos` no formato do `dfu_ofertar`; o n8n confirma com o `dfu_confirmar(telefone, 1|2)` atual. `dfu_ofertar` é redefinido (cópia literal da v4 + 1 condição: sem almoço nem ausência). **Se a migração do bot ou a v4 forem reaplicadas, reaplique a v15 depois.**
+     - **Bloqueio estrito:** gatilho `crm_agenda_horario_estrito` recusa reunião **com cliente** (`ficha_id`) fora da grade, no almoço ou em ausência, com o código `23505` (o mesmo do gatilho de sobreposição): o `dfu_confirmar` devolve `{ok:false, motivo:'ocupado'}`. Advogado sem grade nenhuma não é bloqueado (comportamento antigo).
+     - Avisos: gatilho `crm_agenda_notificar` → fila `crm_notificacoes_reuniao` (chave agenda + advogado + horário: confirmar não duplica, remarcar gera novo) → Edge `notificar-reuniao-advogado`. Status `pendente`, `enviado`, `erro` ou `sem_whatsapp_configurado`; reenvio manual por `crm_notificacao_reenviar` (até 5).
 - **Prospecção (v11), Edge Function `02-backend-integracao/supabase/functions/prospeccao-execucoes`:**
   - `verify_jwt = true`; o cargo é conferido de novo dentro dela (RPC `crm_cargo_atual` com o JWT do usuário). 6 chamadas por minuto por usuário (as recusadas não contam; o 429 traz `aguardeSegundos`).
   - Adapters em `fontes.ts` (interfaces `FonteProcessos`, `FontePartes`, `FonteContatoCnpj`): DataJud, DJEN, minhareceita.org → BrasilAPI → CNPJ.ws. Provedor pago futuro = adapter novo + host em `HOSTS_PERMITIDOS`.
@@ -201,15 +220,23 @@ Para diagnosticar divergências de estrutura sem a chave secreta: uma consulta R
     - `03-crm-frontend/tests/csv-prospeccao.test.mjs`: colunas e CSV injection (funções puras em `src/lib/csv-prospeccao.ts`).
   - Prazo das chamadas externas em **ms inteiros** (`tempoRestante`): `AbortSignal.timeout` com fração lança `RangeError`, e antes isso virava "sobrecarga" calada na busca com vários tribunais.
   - Secrets: `DATAJUD_API_KEY` e `CRM_ORIGENS` (CORS). Importador da PGFN: `02-backend-integracao/scripts/importar-pgfn.mjs` (roda local, com `service_role` só por variável de ambiente).
+- **Edge Functions de marketing e agenda (v13–v15),** todas com `verify_jwt = false` e proteção no código:
+  - `registrar-clique-ads`: landing page → código `[Ref: XXXXXX]` (Origin de `LANDING_ORIGENS`, 10/min por IP).
+  - `disparar-conversao-ads`: esvazia `crm_conversoes_ads` (Meta CAPI business messaging e Google Ads offline). `x-disparo-token` = `ADS_DISPARO_TOKEN` ou JWT de sócio/marketing (cargo conferido no banco antes do limite por IP). Hosts: `graph.facebook.com`, `googleads.googleapis.com`, `oauth2.googleapis.com` (`buscarAds`: allowlist, `redirect: "error"`, prazo inteiro).
+  - `submeter-formulario-campanha`: página pública `/f/[slug]` (Origin do CRM, limite por IP e por ação). CAPI "Lead" de site (`test_event_code` quando configurado; só IP, navegador, `fbc`/`fbp`) e Google Sheets (só `https://script.google.com/macros/s/…/exec`, 302 não seguido; vão nome, telefone, status e UTMs, nunca as respostas).
+  - `notificar-reuniao-advogado`: esvazia `crm_notificacoes_reuniao` (`x-notificacao-token`). Fora da janela de 24 h, a Cloud API exige template aprovado: `WHATSAPP_TEMPLATE_AVISO_REUNIAO` com 5 variáveis (nome, quando, cliente, área, onde).
+  - `meta-webhook` (v13): depois de gravar a mensagem, registra `referral.ctwa_clid`/anúncio ou `[Ref]` (`crm_ads_registrar_contato`).
+  - Testes sem rede: 82 no total (`ads.test.ts`, `formularios.test.ts`, `seguranca-ads.test.ts`, `seguranca-formularios.test.ts` e os do CRM `marketing.test.mjs` e `formularios-disponibilidade.test.mjs`, além dos 41 da v11).
+  - Secrets novos: `LANDING_ORIGENS`, `ADS_DISPARO_TOKEN`, `META_CAPI_ACCESS_TOKEN` (reserva), `GOOGLE_ADS_*`, `WHATSAPP_ESCRITORIO`, `NOTIFICACOES_TOKEN`, `META_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_AVISO_REUNIAO`.
 - **Avisos do Security Advisor que são intencionais (não "corrigir"):**
-  - **0029 em RPCs e funções de autorização:** `pode_acessar_ficha`, `advogado_atual_id`, `crm_cargo_atual`, `crm_pode_*`, `crm_titular_da_area`, `crm_atendimento_*`, `crm_indicadores*`, `crm_ficha_assumir`, `crm_ficha_criar_manual` (v12) e `dfu_assumir_atendimento`.
+  - **0029 em RPCs e funções de autorização:** `pode_acessar_ficha`, `advogado_atual_id`, `crm_cargo_atual`, `crm_pode_*`, `crm_titular_da_area`, `crm_atendimento_*`, `crm_indicadores*`, `crm_ficha_assumir`, `crm_ficha_criar_manual` (v12), `dfu_assumir_atendimento` e, desde a v13–v15, `crm_marketing_ve_ficha`, `crm_marketing_painel`, `crm_conversoes_reprocessar`, `crm_formularios_metricas`, `crm_segredo_definir`, `crm_segredo_status`, `verificar_advogado_disponivel`, `crm_status_disponibilidade`, `crm_sugerir_horarios_alternativos` e `crm_notificacao_reenviar`.
     - As RPCs validam o chamador por dentro.
     - As funções de autorização são chamadas pelas políticas RLS, que rodam com o papel do usuário: sem EXECUTE para authenticated, o RLS falha para todos.
     - O teste de RLS confere que a lista não cresce sem aprovação (`PERMITIDAS`).
-  - **0008 (RLS sem política):** em `conversas_memoria`, `dfu_erros`, `dfu_origens`, `dfu_revisoes`, `agenda_google_fila` e `agenda_google_notificacoes`, a regra é negar tudo; só a `service_role` usa essas tabelas.
+  - **0008 (RLS sem política):** em `conversas_memoria`, `dfu_erros`, `dfu_origens`, `dfu_revisoes`, `agenda_google_fila`, `agenda_google_notificacoes`, `crm_ponte_cliques`, `crm_atribuicao_pendente` e `crm_integracoes_segredos`, a regra é negar tudo; só a `service_role` usa essas tabelas.
 - **Teste de invasão do RLS** (`04-banco-dados/tests`, PGlite = Postgres real em memória):
   - Para rodar: `npm ci && npm test` dentro da pasta. O script usa `--liftoff-only --single-threaded` porque, com pouca RAM livre, o PGlite não consegue alocar memória para o WebAssembly.
-  - Aplica `schema.sql` e todas as migrações e simula cada usuário (sócio, titular, estagiária, desenvolvedor e anon) com o JWT, como o PostgREST faz. São 145 verificações (38 da prospecção v11, 25 do cadastro manual v12 e 9 de compatibilidade com o bot DFU V2, que roda o fluxo do n8n inteiro como `service_role`), incluindo as regras 0028/0029 do Security Advisor.
+  - Aplica `schema.sql` e todas as migrações e simula cada usuário (sócio, titular, estagiária, desenvolvedor e anon) com o JWT, como o PostgREST faz. São 290 verificações (38 da prospecção v11, 25 do cadastro manual v12, 9 de compatibilidade com o bot DFU V2, que roda o fluxo do n8n inteiro como `service_role`, 58 do marketing v13, 40 dos formulários v14 e 47 da disponibilidade/avisos v15), incluindo as regras 0028/0029 do Security Advisor. A v15 confirma as 2 alternativas de ponta a ponta com o `dfu_confirmar` real.
   - **Migração nova:** inclua-a na lista `MIGRACOES` de `aplicar.mjs`.
   - O `check_integration.py` roda esse teste automaticamente quando `node_modules` existe.
 - **Segurança (skill `.claude/skills/appsec-juridico`):** siga as regras dela em todo código novo.
@@ -233,6 +260,7 @@ Para diagnosticar divergências de estrutura sem a chave secreta: uma consulta R
   - Na v4 (18/11/2026), `advogados.ts`, `agenda.ts`, `fichas.ts`, `reuniao-modal.tsx` e `app/painel/page.tsx` foram alterados de propósito para o cargo `socio`, e os hashes foram renovados.
   - Na v5, só `fichas.ts` mudou (campos de lead e ordenação por cor), e o hash foi renovado.
   - Na v6, só `fichas.ts` mudou de novo (campos do funil com fallback), e o hash foi renovado.
+  - Na v13 (02/12/2026, aprovado), só `advogados.ts` mudou: cargo `marketing_digital` em `CARGOS`, `CARGO_LABEL` e `validarPerfil` (sem supervisor). Hash renovado.
   - Para rodar o teste no Windows: `py 01-agentes-ia/tests/check_integration.py`.
   - A última asserção falha enquanto existir `03-crm-frontend/.env.local`. Ela confere o pacote de entrega; na máquina de desenvolvimento, rode o teste numa cópia feita com `git ls-files -co --exclude-standard`.
 - **Escrita nas `dfu_*`:** o CRM nunca escreve direto nelas. Usa as RPCs `crm_atendimento_*` (assumir, responder, transferir, devolver_bot, encerrar, etiquetas). Também chama a original `dfu_assumir_atendimento` no caso padrão.
@@ -322,6 +350,7 @@ Para diagnosticar divergências de estrutura sem a chave secreta: uma consulta R
 - **Titular:** `cargo = 'advogado'` e `supervisor_id = NULL`. "Titular" no código (`ehTitular`) significa advogado **ou** sócio.
 - **Estagiário:** `cargo = 'estagiario'` e `supervisor_id` aponta para o titular que supervisiona (autorrelacionamento em `advogados`).
 - **Desenvolvedor:** `cargo = 'desenvolvedor'` e `supervisor_id = NULL`. É uma conta de teste e manutenção. Tem o mesmo escopo do estagiário: vê e edita **só o que está atribuído ao próprio id** (fichas, agenda e disponibilidade de teste) e não supervisiona ninguém. Não tem acesso de leitura a dados reais de clientes (LGPD). A sidebar mostra o selo "Modo desenvolvedor".
+- **Marketing digital (v13):** `cargo = 'marketing_digital'` e `supervisor_id = NULL`. Gestor de tráfego: vê só `/painel/marketing` (o layout redireciona as demais rotas) com métricas agregadas, origem dos leads, fila de disparos, configuração não secreta e o construtor de formulários. **Não** lê ficha, relato, conversa, documento, cadastro, financeiro, prospecção nem respostas de formulário, **não** vê valor contratado e **não** edita grade. Fica fora de `pode_acessar_ficha` e do rodízio.
 
 Equipe atual (seed):
 
@@ -338,8 +367,8 @@ Regras confirmadas:
 - **Rodízio automático (bot):** só entram `cargo IN ('advogado', 'socio') AND ativo = true`, desde a v4. Estagiários e desenvolvedores **nunca** recebem fichas do bot. O filtro precisa ser uma lista explícita, e não `<> 'estagiario'`.
 - **Delegação:** o estagiário só recebe uma ficha quando o titular supervisor a delega manualmente no CRM.
 - **Validação de cargo:** é feita no código do CRM e, desde a v4, também no banco, pelo CHECK `advogados_cargo_valido`. A função `validarPerfil` em `03-crm-frontend/src/lib/advogados.ts` exige três coisas:
-  - que `cargo` esteja em `CARGOS` (`'advogado'`, `'socio'`, `'estagiario'`, `'desenvolvedor'`);
-  - que titular, sócio e desenvolvedor não tenham supervisor;
+  - que `cargo` esteja em `CARGOS` (`'advogado'`, `'socio'`, `'estagiario'`, `'desenvolvedor'`, `'marketing_digital'`);
+  - que titular, sócio, desenvolvedor e marketing digital não tenham supervisor;
   - que o estagiário tenha.
 
   **Ordem de implantação de um cargo novo:** migração, depois deploy do CRM, depois o UPDATE dos usuários. O CRM antigo desloga quem tiver um cargo que ele não conhece. Ao criar um cargo novo, atualize também `pode_acessar_ficha` (seção 5.2); sem isso, o RLS esconde tudo do usuário sem dar erro. Reutilize essa função em qualquer tela que crie ou edite advogados.
@@ -384,8 +413,8 @@ Organização:
   - botão "Cliente e honorários" no cartão da ficha, que abre o `FichaClienteModal` com as abas Cadastro, Honorários e Documentos;
   - `registrar-pagamento-modal.tsx`, compartilhado com `src/app/painel/financeiro`.
 - `src/lib/atendimento-manual.ts` + `src/components/fichas/novo-atendimento-modal.tsx` (v12): botão "+ Novo atendimento" no topo da fila (`fila-fichas.tsx`; `app/painel/page.tsx` é protegido por hash e não muda). O CRM chama só a RPC e envia só os 4 campos; a validação espelha a do banco.
-- `src/lib/origem-ficha.ts` + `OrigemBadge` (`badges.tsx`): selo "Bot" ou "Cadastro manual" no cartão da fila.
-  - A origem vem de `origem_cadastro` (`'manual_crm'` = RPC v12; NULL = bot), lida numa consulta à parte porque `fichas.ts` é protegido.
+- `src/lib/origem-ficha.ts` + `OrigemBadge` (`badges.tsx`): selo "Bot", "Cadastro manual" ou "Formulário" no cartão da fila.
+  - A origem vem de `origem_cadastro` (`'manual_crm'` = RPC v12; `'formulario'` = v14; NULL = bot), lida numa consulta à parte porque `fichas.ts` é protegido.
   - Sem a v12 (`42703`), o selo some.
   - Só esse módulo cita a coluna, e só para leitura (o `check_integration.py` confere).
 - `src/components/fichas/`: `badges.tsx` (cores de prioridade e status e a etiqueta "Sob supervisão - Nome"), `ficha-card.tsx` e `fila-fichas.tsx` (filtros por status e resumo por prioridade).
@@ -402,7 +431,9 @@ Organização:
 - `src/app/painel/layout.tsx`: protege todas as rotas `/painel/*` (manda para `/login` sem sessão) e renderiza a Sidebar. As páginas internas podem assumir que `useAuth().perfil` existe.
 - `src/app/painel/page.tsx`: fila de fichas. `src/app/painel/agenda/page.tsx`: agenda de reuniões em cartões, agrupada por dia, com filtro Próximos/Todos e o botão "Nova reunião". Clicar num cartão abre a edição.
 - `src/components/agenda/reuniao-modal.tsx`: formulário de criar e editar reunião. O responsável só pode ser o usuário ou os estagiários dele. Ao escolher uma ficha, sugere área, prioridade e título. Mostra avisos (não bloqueiam) de dia ou horário fora da grade, limite diário e conflito de horário.
-- `src/app/painel/disponibilidade/page.tsx` + `src/lib/disponibilidade.ts`: grade do próprio advogado (uma linha por dia, upsert por `id`).
+- `src/app/painel/disponibilidade/page.tsx` (v15) + `src/lib/disponibilidade-grade.ts` + `src/lib/disponibilidade-regras.ts` + `src/components/disponibilidade/*`: "Disponibilidade & notificações". Seletor de equipe para sócios, grade segunda–domingo com switch de almoço por dia e "Copiar horário para os outros dias úteis", bloqueios/ausências, WhatsApp de aviso e canal/local padrão, status ao vivo e avisos com reenvio. Grava pela RPC `crm_disponibilidade_salvar`; **não usa** `src/lib/disponibilidade.ts` (protegido, continua só para o `reuniao-modal`).
+- **Marketing (v13–v14):** `src/app/painel/marketing/page.tsx` (abas Desempenho, Formulários & Campanhas, Disparos, Integrações) + `src/lib/marketing.ts`/`marketing-regras.ts` + `src/components/marketing/*`. Formulários: `src/lib/formularios.ts`/`formularios-regras.ts`, `components/marketing/formularios/*` (cards com Visitas, Leads, Incompletos, Qualificados e % Conversão; editor com 7 sub-abas e prévia ao vivo; "Respostas" só para sócio).
+- **Página pública `src/app/f/[slug]/page.tsx` (v14):** params dentro de `<Suspense>` (Cache Components). `components/formularios/formulario-visual.tsx` é o MESMO componente da prévia. Meta Pixel (`src/lib/meta-pixel.ts`) só nessa rota: a CSP com `connect.facebook.net`/`www.facebook.com` vale só para `/f/:slug*` em `next.config.ts`.
 - **v3 (migração `20261118_v3_crm_modulos.sql`):**
   - `src/app/painel/atendimentos` (inbox em 3 colunas) + `src/components/atendimentos/*` + `src/lib/atendimentos.ts`.
   - `src/app/painel/processos` + `src/components/processos/prazo-modal.tsx` + `src/lib/prazos.ts` (validação CNJ e calculadora de prazo).

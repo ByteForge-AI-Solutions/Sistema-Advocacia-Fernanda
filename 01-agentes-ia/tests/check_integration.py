@@ -102,10 +102,12 @@ assert edge.index('const state = await persist(parsed)') < edge.index('return ne
 # migração v5 e a ordenação por cor; hash renovado.
 # v6 (funil e follow-up, 2026-11-18): fichas.ts lê os campos do funil (com fallback sem a v6);
 # hash renovado.
+# v13 (marketing, 2026-12-02, aprovado): advogados.ts ganhou o cargo 'marketing_digital' (CARGOS,
+# CARGO_LABEL e validarPerfil sem supervisor); só o hash de advogados.ts foi renovado.
 # O hash é calculado com fim de linha normalizado (CRLF → LF): no Windows o git
 # (core.autocrlf) troca o fim de linha no checkout sem alterar o conteúdo.
 protected={
- '03-crm-frontend/src/lib/advogados.ts':'e4b8f38336364d721fe61468aa5c99cd89443f5d06acfe220be6a5f1d2086f23',
+ '03-crm-frontend/src/lib/advogados.ts':'66336e3a82bea450aa4dfd7db77d6fd8257bf9fb5c0cc3f5be3bc0ceb961734d',
  '03-crm-frontend/src/lib/agenda.ts':'bb402cc76667354b4d8500f7db016b1b2086d01e88fbbdcb0c32cac5eb397a94',
  '03-crm-frontend/src/lib/disponibilidade.ts':'a41dd7d431b7f4bb046a63b8bd70c40a68d781312e1d94ea89632fd710642245',
  '03-crm-frontend/src/lib/fichas.ts':'4c4807ac87e343542bbc8fd8510b3f13011f2c11b1e00e5baf69169cd74d9b63',
@@ -328,7 +330,11 @@ assert v11_codigo.count("!~ '([0-9]{3}") == 2 and 'encontrado IS NOT FALSE' in v
 cfg_supa=(ROOT/'02-backend-integracao/supabase/config.toml').read_text(encoding='utf-8')
 assert re.search(r'\[functions\.prospeccao-execucoes\]\s*\nverify_jwt = true', cfg_supa), 'prospeccao-execucoes precisa de JWT'
 if shutil.which('node'):
-    testes_node=[str(PE/'regras.test.ts'),str(PE/'fontes.test.ts'),str(FN/'_shared/seguranca-edge.test.ts'),str(CLI/'tests/csv-prospeccao.test.mjs')]
+    testes_node=[str(PE/'regras.test.ts'),str(PE/'fontes.test.ts'),str(FN/'_shared/seguranca-edge.test.ts'),str(CLI/'tests/csv-prospeccao.test.mjs'),
+                 # v13: payloads Meta/Google (sem PII), anti-SSRF, ponte [Ref], handlers de marketing e regras do CRM.
+                 str(FN/'disparar-conversao-ads/ads.test.ts'),str(FN/'_shared/seguranca-ads.test.ts'),str(CLI/'tests/marketing.test.mjs'),
+                 # v14/v15: formulários (CAPI de site, planilha, wa.me), avisos de reunião e regras de grade/formulário no CRM.
+                 str(FN/'_shared/formularios.test.ts'),str(FN/'_shared/seguranca-formularios.test.ts'),str(CLI/'tests/formularios-disponibilidade.test.mjs')]
     r=subprocess.run(['node','--test',*testes_node],capture_output=True,text=True,encoding='utf-8',timeout=300)
     assert r.returncode==0, 'testes das Edge Functions/CSV falharam:\n'+r.stdout[-2000:]+r.stderr[-1000:]
     edge_msg=[l for l in r.stdout.splitlines() if l.startswith('ℹ pass')]
@@ -370,6 +376,111 @@ origem=(CLI/'src/lib/origem-ficha.ts').read_text(encoding='utf-8')
 assert '.select("id,origem_cadastro")' in origem and not re.search(r'\.(update|insert|upsert|delete|rpc)\(', origem), 'origem-ficha.ts deve ser só leitura'
 assert 'buscarOrigens' in (CLI/'src/components/fichas/fila-fichas.tsx').read_text(encoding='utf-8')
 assert 'OrigemBadge' in (CLI/'src/components/fichas/ficha-card.tsx').read_text(encoding='utf-8')
+
+# ===================== v13: atribuição de marketing, conversões offline e cargo marketing_digital =====================
+v13=(MIG/'20261202_v13_marketing_ads.sql').read_text(encoding='utf-8')
+assert re.search(r'BEGIN\s*;',v13) and v13.count('$$') % 2 == 0 and v13.rstrip().endswith('COMMIT;')
+v13_codigo=sem_comentarios(v13)
+assert 'DROP TABLE' not in v13_codigo.upper(), 'v13 não apaga tabela'
+for proibido in ('CREATE OR REPLACE FUNCTION public.pode_acessar_ficha', 'CREATE OR REPLACE FUNCTION public.dfu_',
+                 'CREATE OR REPLACE FUNCTION public.crm_fichas_lead', 'CREATE OR REPLACE FUNCTION public.crm_indicadores',
+                 'ultima_atribuicao', 'ON public.fichas_clientes TO', 'POLICY "crm fichas'):
+    assert proibido not in v13_codigo, f'v13: {proibido}'
+# Cargo novo sem tirar os antigos; marketing fora de pode_acessar_ficha e do rodízio (não redefinidos acima).
+assert "CHECK (cargo IN ('advogado', 'socio', 'estagiario', 'desenvolvedor', 'marketing_digital'))" in v13_codigo
+assert "public.crm_cargo_atual() IN ('socio', 'marketing_digital')" in v13_codigo, 'marketing: só sócio e marketing_digital'
+# Ponte de cliques e origem pendente: só service_role (RLS sem política).
+for t13 in ('crm_ponte_cliques','crm_atribuicao_pendente'):
+    assert not re.search(rf'CREATE POLICY "[^"]+" ON public\.{t13}\b', v13_codigo), f'{t13} não pode ter política'
+assert re.search(r'REVOKE ALL ON SEQUENCE public\.crm_marketing_auditoria_id_seq FROM PUBLIC, anon, authenticated', v13_codigo)
+assert re.search(r"erro_tecnico IS NULL OR erro_tecnico ~ '\^\[a-z0-9_\]\{1,60\}\$'", v13_codigo), 'erro_tecnico só aceita código (nunca corpo de resposta)'
+assert 'event_id             text NOT NULL UNIQUE' in v13, 'fila de conversões precisa ser idempotente'
+assert re.search(r'REVOKE ALL ON FUNCTION public\.crm_ads_criar_ponte\(text, text, text, text, text, text\),\s*'
+                 r'public\.crm_ads_registrar_contato\(text, text, text, text, text\),\s*public\.crm_conversoes_retirar\(integer\),\s*'
+                 r'public\.crm_conversoes_concluir\(uuid, text, text\)\s*FROM PUBLIC, anon, authenticated', v13_codigo), 'RPCs da fila/ponte expostas ao CRM'
+assert v13_codigo.count("EXCEPTION WHEN OTHERS THEN") >= 2, 'gatilhos da v13 não podem impedir a gravação da ficha'
+# Edge Functions novas: sem log, saída só com redirect error/allowlist, autenticação antes do limite por IP.
+RCA,DCA=FN/'registrar-clique-ads',FN/'disparar-conversao-ads'
+for arq in (RCA/'index.ts', DCA/'index.ts', DCA/'ads.ts', FN/'_shared/atribuicao.ts'):
+    t13=arq.read_text(encoding='utf-8')
+    assert 'console.' not in t13, f'{arq.name} não deve logar'
+    n_fetch=len(re.findall(r'(?<![\w.])fetch\(', t13)); n_redir=t13.count('redirect: "error"')
+    assert n_redir>=n_fetch, f'{arq.parent.name}/{arq.name}: {n_fetch} fetch e só {n_redir} com redirect: "error"'
+    assert not re.search(r'if \(bloqueado\(ip\)\) return', t13), f'{arq.name}: bloqueio por IP antes da autenticação'
+ads_src=(DCA/'ads.ts').read_text(encoding='utf-8'); dca_src=(DCA/'index.ts').read_text(encoding='utf-8'); rca_src=(RCA/'index.ts').read_text(encoding='utf-8')
+assert ads_src.count('fetch(')==1 and 'hostAdsPermitido(url)' in ads_src and 'Math.round(prazoMs)' in ads_src, 'APIs de anúncios sem allowlist/timeout inteiro'
+assert re.search(r'HOSTS_ADS = new Set\(\["graph\.facebook\.com", "googleads\.googleapis\.com", "oauth2\.googleapis\.com"\]\)', ads_src)
+assert 'fixedTimeEquals(token, env("ADS_DISPARO_TOKEN"))' in dca_src and 'CARGOS_PERMITIDOS = new Set(["socio", "marketing_digital"])' in dca_src
+assert dca_src.index('identificar(jwt)') < dca_src.index('esperaDoLimite(usuario.id)'), 'limite por usuário só depois de autenticar'
+assert 'LANDING_ORIGENS' in rca_src and 'esperaDoIp(ip)' in rca_src and 'validarClique(corpo)' in rca_src
+assert meta_src.index('await persist(parsed)') < meta_src.index('await registrarOrigem('), 'origem de marketing só depois de gravar a mensagem'
+assert re.search(r'\[functions\.registrar-clique-ads\]\s*\nverify_jwt = false', cfg_supa) and re.search(r'\[functions\.disparar-conversao-ads\]\s*\nverify_jwt = false', cfg_supa)
+# CRM: só leitura das tabelas de marketing; escrita pela RPC; marketing preso ao próprio módulo.
+for f in (CLI/'src').rglob('*.ts*'):
+    assert not re.search(r'from\("(crm_atribuicao_leads|crm_conversoes_ads|crm_ponte_cliques|crm_atribuicao_pendente)"\)\s*\.(insert|upsert|update|delete)', f.read_text(encoding='utf-8')), f'escrita direta em tabela de marketing em {f.name}'
+mkt_src=(CLI/'src/lib/marketing.ts').read_text(encoding='utf-8')
+assert 'rpc("crm_conversoes_reprocessar"' in mkt_src and 'rpc("crm_marketing_painel"' in mkt_src and 'functions.invoke("disparar-conversao-ads"' in mkt_src
+assert 'rotaPermitidaMarketing(pathname)' in (CLI/'src/app/painel/layout.tsx').read_text(encoding='utf-8'), 'marketing digital precisa ficar preso a /painel/marketing'
+assert '"/painel/marketing"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
+assert 'podeVerMarketing(perfil.cargo)' in (CLI/'src/app/painel/marketing/page.tsx').read_text(encoding='utf-8')
+
+# ===================== v14/v15: formulários externos, disponibilidade e avisos de reunião =====================
+v14=(MIG/'20261202_v14_formularios_campanhas.sql').read_text(encoding='utf-8')
+v15=(MIG/'20261202_v15_disponibilidade_notificacoes.sql').read_text(encoding='utf-8')
+for nome_v,txt_v in (('v14',v14),('v15',v15)):
+    assert re.search(r'BEGIN\s*;',txt_v) and txt_v.count('$$') % 2 == 0 and txt_v.rstrip().endswith('COMMIT;'), f'{nome_v}: transação'
+    cod_v=sem_comentarios(txt_v)
+    assert 'DROP TABLE' not in cod_v.upper(), f'{nome_v} não apaga tabela'
+    for proibido in ('CREATE OR REPLACE FUNCTION public.pode_acessar_ficha', 'CREATE OR REPLACE FUNCTION public.dfu_confirmar',
+                     'CREATE OR REPLACE FUNCTION public.dfu_criar_ficha', 'CREATE OR REPLACE FUNCTION public.dfu_receber', 'ultima_atribuicao ='):
+        assert proibido not in cod_v, f'{nome_v}: {proibido}'
+v14_codigo,v15_codigo=sem_comentarios(v14),sem_comentarios(v15)
+# Segredos: só service_role (sem política), o CRM grava pela RPC e nunca lê o valor.
+assert 'REVOKE ALL ON public.crm_formularios, public.crm_formulario_perguntas, public.crm_formulario_regras_qualificacao,\n  public.crm_formulario_submissoes, public.crm_integracoes_segredos FROM PUBLIC, anon, authenticated' in v14_codigo
+assert not re.search(r'CREATE POLICY "[^"]+" ON public\.crm_integracoes_segredos\b', v14_codigo), 'segredos não podem ter política'
+assert "'token_configurado', true, 'final', '••••' || right(v_valor, 4)" in v14_codigo, 'o CRM só recebe os 4 últimos caracteres do token'
+assert 'FOR SELECT TO authenticated USING (public.crm_cargo_atual() = \'socio\')' in v14_codigo, 'respostas dos formulários só para sócio'
+assert re.search(r'REVOKE ALL ON FUNCTION public\.crm_form_publico\(text\), public\.crm_form_visita\(text, text, jsonb\),\s*public\.crm_form_progresso\(text, integer\), public\.crm_form_enviar\(text, jsonb\), public\.crm_segredo_ler\(text\)\s*FROM PUBLIC, anon, authenticated', v14_codigo)
+assert 'respostas' not in v14_codigo.split('FUNCTION public.crm_form_progresso(')[1].split('$$;')[0], 'abandono grava só a etapa (LGPD)'
+assert "'valor_fechado', CASE WHEN v_socio THEN s.valor END" in v14_codigo, 'valor contratado só para sócio no painel'
+assert "google_sheets_webhook_url ~ '^https://script\\.google\\.com/macros/s/[A-Za-z0-9_-]{20,200}/exec$'" in v14_codigo, 'planilha só Apps Script'
+assert 'CREATE TRIGGER crm_atendimento_liga_formulario BEFORE INSERT ON public.dfu_atendimentos' in v14_codigo
+# v15: dfu_ofertar é cópia da v4 com UMA condição a mais; bloqueio estrito com o código do bot (23505 → 'ocupado').
+assert v15_codigo.count('CREATE OR REPLACE FUNCTION public.dfu_ofertar(') == 1
+assert "AND coalesce(public.crm_slot_motivo(p.advogado_id,p.inicio,p.fim,false),'') NOT IN ('almoco','ausencia')" in v15_codigo
+assert "cargo IN ('advogado','socio')" in v15_codigo.split('FUNCTION public.dfu_ofertar(')[1].split('$$;')[0], 'rodízio do bot continua só com advogado e sócio'
+assert "USING ERRCODE = '23505', HINT = 'crm_horario_indisponivel'" in v15_codigo, 'bloqueio estrito precisa do código que o dfu_confirmar trata'
+assert 'LIMIT 2' in v15_codigo.split('FUNCTION public.crm_sugerir_horarios_alternativos(')[1].split('$$;')[0], 'exatamente 2 alternativas'
+assert "public.crm_cargo_atual() IN ('advogado', 'socio', 'desenvolvedor')" in v15_codigo, 'grade: estagiário e marketing não editam'
+assert 'crm_ofertar_alternativas(text, timestamptz) FROM PUBLIC, anon, authenticated' in v15_codigo
+assert v15_codigo.count('EXCEPTION WHEN OTHERS THEN') >= 1 and 'CREATE TRIGGER crm_agenda_notificar AFTER INSERT' in v15_codigo, 'aviso nunca impede gravar a agenda'
+# Edge Functions novas: sem log; toda saída com allowlist, redirect controlado e prazo inteiro.
+SFC,NRA=FN/'submeter-formulario-campanha',FN/'notificar-reuniao-advogado'
+for arq in (SFC/'index.ts', NRA/'index.ts', NRA/'mensagem.ts', FN/'_shared/formularios.ts'):
+    t_v=arq.read_text(encoding='utf-8')
+    assert 'console.' not in t_v, f'{arq.name} não deve logar'
+    assert not re.search(r'if \(bloqueado\(ip\)\) return', t_v), f'{arq.name}: bloqueio por IP antes da autenticação'
+sfc_src=(SFC/'index.ts').read_text(encoding='utf-8'); nra_src=(NRA/'index.ts').read_text(encoding='utf-8'); form_src=(FN/'_shared/formularios.ts').read_text(encoding='utf-8')
+for nome_f,t_f in (('submeter-formulario-campanha',sfc_src),('notificar-reuniao-advogado',nra_src)):
+    n_fetch=len(re.findall(r'(?<![\w.])fetch\(', t_f)); n_redir=t_f.count('redirect: "error"')
+    assert n_redir>=n_fetch, f'{nome_f}: {n_fetch} fetch e só {n_redir} com redirect: "error"'
+    assert 'buscarAds(' in t_f, f'{nome_f}: chamada à Meta fora da allowlist'
+assert form_src.count('fetch(')==1 and 'if (!planilhaPermitida(url)) throw' in form_src and 'redirect: "manual"' in form_src and 'Math.round(prazoMs)' in form_src, 'planilha sem allowlist/redirect controlado'
+assert 'validarPedidoFormulario(corpo)' in sfc_src and 'LIMITES[p.acao]' in sfc_src and 'origensPermitidas().includes' in sfc_src
+assert nra_src.index('fixedTimeEquals(req.headers.get("x-notificacao-token")') < nra_src.index('bloqueado(ip)'), 'token antes do limite por IP'
+for fn13 in ('submeter-formulario-campanha','notificar-reuniao-advogado'):
+    assert re.search(rf'\[functions\.{fn13}\]\s*\nverify_jwt = false', cfg_supa), f'{fn13} no config.toml'
+# CRM: Pixel só na página pública; segredo nunca lido; respostas só leitura.
+assert '{ source: "/f/:slug*", headers: [{ key: "Content-Security-Policy", value: cspFormulario }] }' in cfg and 'const csp = montarCsp(false);' in cfg, 'Pixel liberado fora de /f'
+for f in (CLI/'src').rglob('*.ts*'):
+    t_c=f.read_text(encoding='utf-8')
+    assert 'from("crm_integracoes_segredos")' not in t_c, f'o CRM não lê a tabela de segredos ({f.name})'
+    assert not re.search(r'from\("crm_formulario_submissoes"\)\s*\.(insert|upsert|update|delete)', t_c), f'escrita direta em respostas ({f.name})'
+    # disponibilidade.ts (protegido por hash, legado) ainda tem o upsert antigo; a tela nova não o usa e o RLS da v15 vale para ele.
+    if f.name != 'disponibilidade.ts':
+        assert not re.search(r'from\("(disponibilidade_advogados|crm_notificacoes_reuniao)"\)\s*\.(insert|upsert|update|delete)', t_c), f'grade/avisos só pelas RPCs ({f.name})'
+assert 'disponibilidade.ts' not in (CLI/'src/app/painel/disponibilidade/page.tsx').read_text(encoding='utf-8') and 'crm_disponibilidade_salvar' in (CLI/'src/lib/disponibilidade-grade.ts').read_text(encoding='utf-8')
+assert 'ehSocio &&' in (CLI/'src/components/marketing/formularios/lista-formularios.tsx').read_text(encoding='utf-8'), 'botão Respostas só para sócio'
 
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
