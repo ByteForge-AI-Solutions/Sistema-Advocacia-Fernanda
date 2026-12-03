@@ -61,6 +61,8 @@ export interface FormularioEdicao {
   google_sheets_webhook_url: string;
   cor: string;
   tema: "claro" | "escuro";
+  /** v16: advogado padrão do formulário (só o sócio define; não vai na RPC crm_formulario_salvar). */
+  advogado_id: string | null;
   perguntas: PerguntaEdicao[];
   regras: RegraEdicao[];
 }
@@ -90,7 +92,7 @@ export function formularioVazio(): FormularioEdicao {
     mensagem_sucesso: "Obrigado! Vamos continuar pelo WhatsApp com um advogado da área.",
     mensagem_desqualificado: "Obrigado pelas respostas! Pelo que você contou, este atendimento não é o mais indicado para o seu caso agora. Se a situação mudar, estamos à disposição.",
     pontuacao_minima: 0, usar_pixel_global: true, meta_pixel_id: "", meta_test_event_code: "", google_sheets_ativo: false,
-    google_sheets_webhook_url: "", cor: CORES_DESTAQUE[0], tema: "claro",
+    google_sheets_webhook_url: "", cor: CORES_DESTAQUE[0], tema: "claro", advogado_id: null,
     perguntas: [
       { chave: novaChave(), texto_pergunta: "Qual é o seu nome?", tipo: "nome", obrigatoria: true, opcoes: [] },
       { chave: novaChave(), texto_pergunta: "Qual é o seu WhatsApp?", tipo: "telefone", obrigatoria: true, opcoes: [] },

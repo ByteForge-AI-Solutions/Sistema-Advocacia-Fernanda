@@ -49,11 +49,15 @@ function Interruptor({ checked, onChange, label }: { checked: boolean; onChange:
   );
 }
 
-/** "Configurações do Formulário" com prévia ao vivo (v14). Sócio e marketing. */
-export function EditorFormulario({ inicial, onFechar, onSalvo }: {
+/**
+ * "Configurações do Formulário" com prévia ao vivo (v14). Sócio e marketing.
+ * `advogados` (v16, só para o sócio): advogado padrão do formulário e links individuais (?adv=).
+ */
+export function EditorFormulario({ inicial, onFechar, onSalvo, advogados }: {
   inicial: FormularioEdicao;
   onFechar: () => void;
   onSalvo: (mensagem: string) => void;
+  advogados?: { id: string; nome: string; slug: string | null }[];
 }) {
   const [f, setF] = useState<FormularioEdicao>(inicial);
   const [aba, setAba] = useState<Aba>("geral");
@@ -103,7 +107,7 @@ export function EditorFormulario({ inicial, onFechar, onSalvo }: {
     setSalvando(true);
     setErro(null);
     try {
-      const id = await salvarFormulario(f);
+      const id = await salvarFormulario(f, !!advogados && f.advogado_id !== inicial.advogado_id);
       setF((x) => ({ ...x, id }));
       setSlugManual(true);
       onSalvo(f.status === "no_ar" ? "Formulário salvo e no ar." : "Formulário salvo.");
@@ -184,12 +188,30 @@ export function EditorFormulario({ inicial, onFechar, onSalvo }: {
                         {(Object.keys(STATUS_FORMULARIO_INFO) as StatusFormulario[]).map((s) => <option key={s} value={s}>{STATUS_FORMULARIO_INFO[s].label}</option>)}
                       </select>
                     </Campo>
-                    <Campo label="Área jurídica do lead" ajuda="A ficha qualificada entra sem responsável nesta área.">
+                    {advogados && (
+                      <Campo label="Advogado padrão (opcional)" ajuda="Sem link individual (?adv=), o lead qualificado vai direto para ele, sem rodízio.">
+                        <select className={campo} value={f.advogado_id ?? ""} onChange={(e) => muda("advogado_id", e.target.value || null)}>
+                          <option value="">Nenhum (fila da área)</option>
+                          {advogados.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
+                        </select>
+                      </Campo>
+                    )}
+                    <Campo label="Área jurídica do lead" ajuda="Sem advogado (padrão ou ?adv=), a ficha entra sem responsável nesta área.">
                       <select className={campo} value={f.area_juridica} onChange={(e) => muda("area_juridica", e.target.value)}>
                         {Object.entries(AREAS_JURIDICAS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
                     </Campo>
                   </div>
+                  {advogados && f.slug && (
+                    <div className="rounded-lg bg-white p-3 text-xs text-slate-600 ring-1 ring-slate-200">
+                      <p className="font-medium text-slate-800">Links individuais (o lead vai direto para o advogado)</p>
+                      <ul className="mt-1.5 space-y-1">
+                        {advogados.filter((a) => a.slug).map((a) => (
+                          <li key={a.id} className="truncate"><span className="text-slate-500">{a.nome}:</span> <code className="text-slate-700">/f/{f.slug}?adv={a.slug}</code></li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </>
               )}
 

@@ -5,9 +5,12 @@
  *   { acao: "carregar", slug }                         → definição pública (sem pontos nem regras)
  *   { acao: "visita", slug, sessao, origem }           → conta a visita (UTMs, gclid, fbclid)
  *   { acao: "progresso", sessao, etapa }               → abandono etapa a etapa (só a etapa)
- *   { acao: "enviar", sessao, respostas, fbp? }        → qualifica no banco (crm_form_enviar); se
+ *   { acao: "enviar", sessao, respostas, fbp?, adv? }  → qualifica no banco (crm_form_enviar); se
  *        qualificado: ficha no CRM, CAPI "Lead" (com test_event_code se configurado), Google
  *        Sheets (se ativo) e link do WhatsApp com o código de referência.
+ *
+ * Link individual (v16): "adv" ou "advogado_slug" no corpo, ou ?adv= na URL da função. O banco só
+ *   aceita slug de advogado ou sócio ativo; sem link, vale o advogado padrão do formulário.
  *
  * Público: supabase functions deploy submeter-formulario-campanha --no-verify-jwt
  * Proteções: CORS/Origin só do CRM (CRM_ORIGENS), corpo de até 32 KB, limite por IP e por ação
@@ -19,7 +22,7 @@
  */
 import { bloqueado, ipDe, registrarFalha } from "../_shared/limite-falhas.ts";
 import { corpoGrandeDemais, lerCorpoLimitado } from "../_shared/rede-segura.ts";
-import { enviarPlanilha, linhaPlanilha, linkWhatsapp, montarEventoLeadSite, urlDaPagina, validarPedidoFormulario } from "../_shared/formularios.ts";
+import { enviarPlanilha, linhaPlanilha, linkWhatsapp, montarEventoLeadSite, slugAdvogadoValido, urlDaPagina, validarPedidoFormulario } from "../_shared/formularios.ts";
 import { VERSAO_GRAPH, buscarAds } from "../disparar-conversao-ads/ads.ts";
 
 const MAX_PEDIDO = 32_768;
@@ -163,6 +166,9 @@ Deno.serve(async (req: Request) => {
   }
   const p = validarPedidoFormulario(corpo);
   if ("erro" in p) return recusar(400, p.erro);
+  // Link individual também pela URL da função (?adv=slug). Formato inválido = pedido inválido.
+  const advUrl = new URL(req.url).searchParams.get("adv");
+  if (advUrl !== null && !slugAdvogadoValido(advUrl)) return recusar(400, "Link do advogado inválido.");
 
   const aguarde = espera(`${ip}:${p.acao}`, LIMITES[p.acao]);
   if (aguarde) return responder(req, 429, { erro: "Muitas tentativas. Aguarde.", aguardeSegundos: aguarde }, { "retry-after": String(aguarde) });
@@ -180,7 +186,7 @@ Deno.serve(async (req: Request) => {
       await rpc("crm_form_progresso", { p_sessao: p.sessao, p_etapa: p.etapa });
       return responder(req, 200, { ok: true });
     }
-    const r = (await rpc("crm_form_enviar", { p_sessao: p.sessao, p_respostas: p.respostas })) as ResultadoEnvio | null;
+    const r = (await rpc("crm_form_enviar", { p_sessao: p.sessao, p_respostas: p.respostas, p_advogado_slug: p.adv ?? advUrl })) as ResultadoEnvio | null;
     if (!r?.ok) {
       return responder(req, r?.motivo === "limite" ? 429 : 400,
         { erro: MOTIVOS[r?.motivo ?? ""] ?? "Não foi possível enviar.", pergunta: r?.pergunta ?? null });

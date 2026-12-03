@@ -334,7 +334,9 @@ if shutil.which('node'):
                  # v13: payloads Meta/Google (sem PII), anti-SSRF, ponte [Ref], handlers de marketing e regras do CRM.
                  str(FN/'disparar-conversao-ads/ads.test.ts'),str(FN/'_shared/seguranca-ads.test.ts'),str(CLI/'tests/marketing.test.mjs'),
                  # v14/v15: formulários (CAPI de site, planilha, wa.me), avisos de reunião e regras de grade/formulário no CRM.
-                 str(FN/'_shared/formularios.test.ts'),str(FN/'_shared/seguranca-formularios.test.ts'),str(CLI/'tests/formularios-disponibilidade.test.mjs')]
+                 str(FN/'_shared/formularios.test.ts'),str(FN/'_shared/seguranca-formularios.test.ts'),str(CLI/'tests/formularios-disponibilidade.test.mjs'),
+                 # v16: regras da tela de leads por advogado.
+                 str(CLI/'tests/leads-advogados.test.mjs')]
     r=subprocess.run(['node','--test',*testes_node],capture_output=True,text=True,encoding='utf-8',timeout=300)
     assert r.returncode==0, 'testes das Edge Functions/CSV falharam:\n'+r.stdout[-2000:]+r.stderr[-1000:]
     edge_msg=[l for l in r.stdout.splitlines() if l.startswith('ℹ pass')]
@@ -481,6 +483,43 @@ for f in (CLI/'src').rglob('*.ts*'):
         assert not re.search(r'from\("(disponibilidade_advogados|crm_notificacoes_reuniao)"\)\s*\.(insert|upsert|update|delete)', t_c), f'grade/avisos só pelas RPCs ({f.name})'
 assert 'disponibilidade.ts' not in (CLI/'src/app/painel/disponibilidade/page.tsx').read_text(encoding='utf-8') and 'crm_disponibilidade_salvar' in (CLI/'src/lib/disponibilidade-grade.ts').read_text(encoding='utf-8')
 assert 'ehSocio &&' in (CLI/'src/components/marketing/formularios/lista-formularios.tsx').read_text(encoding='utf-8'), 'botão Respostas só para sócio'
+
+# ===================== v16: leads por advogado, link individual e limpeza do banco =====================
+v16=(MIG/'20261203_v16_leads_por_advogado.sql').read_text(encoding='utf-8')
+assert re.search(r'BEGIN\s*;',v16) and v16.count('$$') % 2 == 0 and v16.rstrip().endswith('COMMIT;'), 'v16: transação'
+v16_codigo=sem_comentarios(v16)
+assert 'DROP TABLE' not in v16_codigo.upper(), 'v16 não apaga tabela'
+for proibido in ('CREATE OR REPLACE FUNCTION public.pode_acessar_ficha', 'CREATE OR REPLACE FUNCTION public.dfu_confirmar',
+                 'CREATE OR REPLACE FUNCTION public.dfu_criar_ficha', 'CREATE OR REPLACE FUNCTION public.dfu_receber',
+                 'auth.uid()', 'ultima_atribuicao ='):
+    assert proibido not in v16_codigo, f'v16: {proibido}'
+# Desvios do banco real removidos (USING true em advogados e políticas temporárias da atribuição).
+for pol in ('"Advogados ativos leem equipe" ON public.advogados', 'atribuicao_select_policy ON public.crm_atribuicao_leads',
+            'atribuicao_insert_policy ON public.crm_atribuicao_leads', 'atribuicao_update_policy ON public.crm_atribuicao_leads'):
+    assert f'DROP POLICY IF EXISTS {pol}' in v16_codigo, f'v16 precisa remover {pol}'
+assert "'eh_socio_ou_dev', 'sync_advogado_atribuicao'" in v16_codigo and 'DROP TRIGGER IF EXISTS trg_sync_advogado_atribuicao ON public.dfu_atendimentos' in v16_codigo
+assert 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.crm_atribuicao_leads FROM PUBLIC, anon, authenticated' in v16_codigo
+rpc16=v16_codigo.split('CREATE OR REPLACE FUNCTION public.crm_adicionar_lead_advogado(')[1].split('$$;')[0]
+assert "SECURITY DEFINER SET search_path = ''" in rpc16 and 'v_eu uuid := public.advogado_atual_id()' in rpc16 and 'public.crm_cargo_atual()' in rpc16, 'RPC de lead: autoria pelo JWT'
+assert "v_cargo = 'socio' AND p_advogado_id IS NOT NULL" in rpc16, 'só o sócio escolhe o responsável (desenvolvedor isolado)'
+assert 'dfu_' not in rpc16, 'o cadastro de lead não toca no estado do bot (dfu_*)'
+assert v16_codigo.count('WITH (security_invoker = true)') == 2, 'views de leads precisam aplicar o RLS de quem consulta'
+assert "f.etapa_funil = 'cliente_ativo' OR ct.ficha_id IS NOT NULL) AS convertido" in v16_codigo, 'convertido = definição da v13'
+assert "a.cargo IN ('advogado', 'socio')" in v16_codigo.split('FUNCTION public.crm_form_enviar(p_sessao text, p_respostas jsonb, p_advogado_slug text)')[1].split('$$;')[0], 'link ?adv só de advogado ou sócio'
+ofertar16=v16_codigo.split('CREATE OR REPLACE FUNCTION public.dfu_ofertar(')[1].split('$$;')[0]
+assert 'AND (v_fixo IS NULL OR adv.id=v_fixo)' in ofertar16 and "cargo IN ('advogado','socio')" in ofertar16 and 'a.area=ANY(x.areas_atuacao)' in ofertar16, 'dfu_ofertar: advogado fixo só se atende a área'
+assert "r.cargo IN ('advogado', 'socio', 'estagiario')" in v16_codigo.split('FUNCTION public.crm_atendimento_liga_formulario()')[1].split('$$;')[0], 'conversa real nunca liga em ficha de desenvolvedor'
+assert "crm_cargo_atual() = 'socio'" in v16_codigo.split('FUNCTION public.crm_formularios_valida_advogado()')[1].split('$$;')[0], 'advogado padrão do formulário: só sócio'
+# Edge: link individual validado antes do banco.
+sfc16=(FN/'submeter-formulario-campanha/index.ts').read_text(encoding='utf-8')
+assert 'slugAdvogadoValido(advUrl)' in sfc16 and 'p_advogado_slug: p.adv ?? advUrl' in sfc16
+# CRM: nunca escreve em dfu_*; tela de leads fora do alcance do marketing digital.
+for f in (CLI/'src').rglob('*.ts*'):
+    # dfu_notas_internas é a exceção prevista na v3 (INSERT com política própria, sem UPDATE/DELETE).
+    assert not re.search(r'from\("dfu_(?!notas_internas")[a-z_]+"\)\s*\.(insert|upsert|update|delete)', f.read_text(encoding='utf-8')), f'escrita direta em dfu_* ({f.name})'
+leads_pg=(CLI/'src/app/painel/leads/page.tsx').read_text(encoding='utf-8')
+assert 'podeVerLeadsPorAdvogado(perfil.cargo)' in leads_pg and 'veEquipeNosLeads(perfil.cargo)' in leads_pg
+assert '"marketing_digital"' not in (CLI/'src/lib/leads-advogados-regras.ts').read_text(encoding='utf-8'), 'marketing digital não entra na tela de leads'
 
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')

@@ -22,7 +22,12 @@ export type PedidoFormulario =
   | { acao: "carregar"; slug: string }
   | { acao: "visita"; slug: string; sessao: string; origem: Record<string, string> }
   | { acao: "progresso"; sessao: string; etapa: number }
-  | { acao: "enviar"; sessao: string; respostas: Record<string, string>; fbp: string | null };
+  | { acao: "enviar"; sessao: string; respostas: Record<string, string>; fbp: string | null; adv: string | null };
+
+/** Slug do advogado do link individual (?adv=): mesmo formato do CHECK de advogados.slug. */
+export function slugAdvogadoValido(v: unknown): v is string {
+  return typeof v === "string" && v.length >= 2 && v.length <= 80 && SLUG.test(v);
+}
 
 const so = (o: Record<string, unknown>, chaves: string[]) => Object.keys(o).every((k) => chaves.includes(k));
 
@@ -49,7 +54,9 @@ export function validarPedidoFormulario(corpo: unknown): PedidoFormulario | { er
         ? { acao: "progresso", sessao: c.sessao as string, etapa: c.etapa as number }
         : { erro: "Pedido inválido." };
     case "enviar": {
-      if (!so(c, ["acao", "sessao", "respostas", "fbp"]) || !sessaoOk) return { erro: "Pedido inválido." };
+      if (!so(c, ["acao", "sessao", "respostas", "fbp", "adv", "advogado_slug"]) || !sessaoOk) return { erro: "Pedido inválido." };
+      const advBruto = c.adv ?? c.advogado_slug ?? null;
+      if (advBruto !== null && !slugAdvogadoValido(advBruto)) return { erro: "Link do advogado inválido." };
       const r = c.respostas;
       if (!r || typeof r !== "object" || Array.isArray(r)) return { erro: "Respostas inválidas." };
       const entradas = Object.entries(r as Record<string, unknown>);
@@ -60,7 +67,7 @@ export function validarPedidoFormulario(corpo: unknown): PedidoFormulario | { er
         respostas[k] = v;
       }
       const fbp = typeof c.fbp === "string" && /^fb\.[0-9]\.[0-9]{10,16}\.[0-9]{5,25}$/.test(c.fbp) ? c.fbp : null;
-      return { acao: "enviar", sessao: c.sessao as string, respostas, fbp };
+      return { acao: "enviar", sessao: c.sessao as string, respostas, fbp, adv: advBruto };
     }
     default:
       return { erro: "Ação desconhecida." };

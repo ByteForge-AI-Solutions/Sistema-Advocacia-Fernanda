@@ -12,6 +12,7 @@ import {
   LogOut,
   Megaphone,
   MessageCircle,
+  Target,
   Scale,
   Wallet,
   type LucideIcon,
@@ -59,7 +60,11 @@ const SECOES: { titulo: string; itens: ItemMenu[] }[] = [
   {
     titulo: "Marketing",
     // v13: sócios e marketing digital (RLS e RPCs conferem de novo no banco).
-    itens: [{ href: "/painel/marketing", label: "Marketing & Ads", icone: Megaphone, cargos: ["socio", CARGO_MARKETING] }],
+    itens: [
+      { href: "/painel/marketing", label: "Marketing & Ads", icone: Megaphone, cargos: ["socio", CARGO_MARKETING] },
+      // v16: leads próprios do advogado; sócio e desenvolvedor com abas por advogado. Marketing digital não vê (LGPD).
+      { href: "/painel/leads", label: "Leads por advogado", icone: Target, cargos: ["socio", "advogado", "desenvolvedor"] },
+    ],
   },
 ];
 

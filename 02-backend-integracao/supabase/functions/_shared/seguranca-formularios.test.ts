@@ -115,6 +115,30 @@ test("formulário qualificado: CAPI com test_event_code e token no cabeçalho; p
   assert.deepEqual(hosts, ["graph.facebook.com", "projeto-teste.supabase.co", "script.google.com"]);
 });
 
+test("formulário: link individual do advogado (corpo ou ?adv=) vai ao banco; formato inválido = 400 sem chamar o banco", async () => {
+  const corpoRpc = () => JSON.parse(String(saidas.find((s) => s.url.endsWith("/rpc/crm_form_enviar"))!.init.body));
+  rotas = [rpc("crm_form_enviar", json(200, { ok: true, status: "desqualificado", repetido: false, redirecionar: false, mensagem: "x", capi: null, sheets_url: null }))];
+  saidas.length = 0;
+  await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" }, adv: "caio-pereira-melo" }, { "cf-connecting-ip": "198.51.100.70" });
+  assert.equal(corpoRpc().p_advogado_slug, "caio-pereira-melo");
+  saidas.length = 0;
+  await formulario(new Request("https://edge/submeter-formulario-campanha?adv=karolina-kedma-araujo", {
+    method: "POST", body: JSON.stringify({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" } }),
+    headers: { "content-type": "application/json", origin: CRM, "cf-connecting-ip": "198.51.100.71" },
+  }));
+  assert.equal(corpoRpc().p_advogado_slug, "karolina-kedma-araujo");
+  saidas.length = 0;
+  await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" } }, { "cf-connecting-ip": "198.51.100.72" });
+  assert.equal(corpoRpc().p_advogado_slug, null, "sem link: o banco usa o advogado padrão do formulário");
+  saidas.length = 0;
+  const ruim = await formulario(new Request("https://edge/submeter-formulario-campanha?adv=../../admin", {
+    method: "POST", body: JSON.stringify({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" } }),
+    headers: { "content-type": "application/json", origin: CRM, "cf-connecting-ip": "198.51.100.73" },
+  }));
+  assert.equal(ruim.status, 400);
+  assert.equal(saidas.length, 0, "slug inválido nem chega ao banco");
+});
+
 test("formulário: planilha fora do Apps Script nunca é chamada (anti-SSRF), mesmo se vier do banco", async () => {
   rotas = [
     rpc("crm_form_enviar", json(200, { ...ENVIO_QUALIFICADO, capi: null, sheets_url: "http://169.254.169.254/latest/meta-data" })),

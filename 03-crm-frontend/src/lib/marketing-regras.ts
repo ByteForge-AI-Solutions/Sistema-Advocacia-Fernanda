@@ -24,12 +24,13 @@ export function rotaPermitidaMarketing(pathname: string): boolean {
   return pathname === ROTA_MARKETING || pathname.startsWith(`${ROTA_MARKETING}/`);
 }
 
-export type Canal = "meta_ads" | "google_ads" | "formulario" | "organico" | "manual";
-export const CANAIS: Canal[] = ["meta_ads", "google_ads", "formulario", "organico", "manual"];
+export type Canal = "meta_ads" | "google_ads" | "formulario" | "indicacao" | "organico" | "manual";
+export const CANAIS: Canal[] = ["meta_ads", "google_ads", "formulario", "indicacao", "organico", "manual"];
 export const CANAL_INFO: Record<Canal, { label: string; descricao: string }> = {
   meta_ads: { label: "Meta Ads", descricao: "Anúncio Click-to-WhatsApp (Facebook/Instagram)" },
   google_ads: { label: "Google Ads", descricao: "Clique na landing page com código [Ref]" },
   formulario: { label: "Formulário", descricao: "Formulário externo sem anúncio identificado (v14)" },
+  indicacao: { label: "Indicação", descricao: "Lead cadastrado no CRM com origem de indicação (v16)" },
   organico: { label: "Bot orgânico", descricao: "Chegou ao WhatsApp sem anúncio identificado" },
   manual: { label: "Cadastro manual", descricao: "Cadastrado pela equipe no CRM" },
 };

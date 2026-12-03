@@ -73,6 +73,7 @@ export async function carregarFormulario(id: string): Promise<FormularioEdicao> 
     meta_pixel_id: s("meta_pixel_id"), meta_test_event_code: s("meta_test_event_code"),
     google_sheets_ativo: d.google_sheets_ativo === true, google_sheets_webhook_url: s("google_sheets_webhook_url"),
     cor: /^#[0-9a-fA-F]{6}$/.test(ap.cor ?? "") ? (ap.cor as string) : CORES_DESTAQUE[0], tema: ap.tema === "escuro" ? "escuro" : "claro",
+    advogado_id: typeof d.advogado_id === "string" ? d.advogado_id : null,
     perguntas: perguntas.map((q) => ({
       chave: novaChave(), texto_pergunta: q.texto_pergunta,
       tipo: (TIPOS_PERGUNTA as readonly string[]).includes(q.tipo) ? (q.tipo as TipoPergunta) : "texto_curto",
@@ -87,7 +88,11 @@ export async function carregarFormulario(id: string): Promise<FormularioEdicao> 
   };
 }
 
-export async function salvarFormulario(f: FormularioEdicao): Promise<string> {
+/**
+ * Salva pela RPC atômica. `definirAdvogado` (só o sócio): grava em seguida o advogado padrão do
+ * formulário (o gatilho crm_formularios_valida_advogado confere cargo de quem grava e do escolhido).
+ */
+export async function salvarFormulario(f: FormularioEdicao, definirAdvogado = false): Promise<string> {
   const { data, error } = await supabase.rpc("crm_formulario_salvar", paraRpc(f));
   if (error) {
     if (error.code === "23505") throw new Error("Já existe um formulário com este endereço (slug).");
@@ -95,7 +100,12 @@ export async function salvarFormulario(f: FormularioEdicao): Promise<string> {
     if (error.code === "23514" || error.code === "22023") throw new Error(error.message.slice(0, 200));
     throw new Error("Não foi possível salvar o formulário.");
   }
-  return String(data);
+  const id = String(data);
+  if (definirAdvogado) {
+    const r = await supabase.from("crm_formularios").update({ advogado_id: f.advogado_id }).eq("id", id);
+    if (r.error) throw new Error(r.error.code === "42501" ? "Só um sócio define o advogado padrão." : "Formulário salvo, mas o advogado padrão não foi gravado (escolha um advogado ou sócio ativo).");
+  }
+  return id;
 }
 
 export async function excluirFormulario(id: string): Promise<void> {
@@ -166,9 +176,15 @@ async function edge<T>(corpo: Record<string, unknown>): Promise<T> {
 export const carregarPublico = (slug: string) => edge<DefinicaoPublica>({ acao: "carregar", slug });
 export const registrarVisita = (slug: string, sessao: string, origem: Record<string, string>) => edge<{ ok: boolean }>({ acao: "visita", slug, sessao, origem });
 export const registrarProgresso = (sessao: string, etapa: number) => edge<{ ok: boolean }>({ acao: "progresso", sessao, etapa });
-export const enviarRespostas = (sessao: string, respostas: Record<string, string>, fbp: string | null) =>
+export const enviarRespostas = (sessao: string, respostas: Record<string, string>, fbp: string | null, adv: string | null = null) =>
   edge<{ status: "qualificado" | "desqualificado"; mensagem: string; whatsappUrl: string | null; eventId: string | null }>(
-    { acao: "enviar", sessao, respostas, ...(fbp ? { fbp } : {}) });
+    { acao: "enviar", sessao, respostas, ...(fbp ? { fbp } : {}), ...(adv ? { adv } : {}) });
+
+/** v16: link individual do advogado (?adv=slug). Formato inválido é ignorado. */
+export function advogadoDaUrl(busca: string): string | null {
+  const v = new URLSearchParams(busca).get("adv");
+  return v && v.length <= 80 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) ? v : null;
+}
 
 /** Sessão anônima: 32 bytes aleatórios em base64url (43 caracteres). */
 export function novaSessao(): string {

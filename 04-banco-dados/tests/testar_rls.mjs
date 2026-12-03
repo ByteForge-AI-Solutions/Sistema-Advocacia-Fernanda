@@ -2,6 +2,7 @@
 // SET ROLE authenticated/anon + request.jwt.claims com o e-mail de cada usuário.
 // Dados 100% fictícios (CPF/CNPJ de exemplo de documentação).
 // Uso: cd 04-banco-dados/tests && npm ci && npm test
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { montarBanco } from "./aplicar.mjs";
@@ -778,6 +779,150 @@ const of = (await svcUm("SELECT dfu_ofertar($1) AS r", [telOf])).r;
 const horas = (of?.slots ?? []).map((s) => new Date(s.inicio).toLocaleTimeString("pt-BR", { timeZone: tz, hour: "2-digit", minute: "2-digit" }));
 ok(of?.ok === true && horas.length > 0 && horas.every((h) => h === "13:00"), `dfu_ofertar não oferece o almoço (${horas.join(", ")})`);
 
+console.log("\n8i. Leads por advogado (v16): cadastro, views, link individual, bot e limpeza do banco");
+const slugDe = Object.fromEntries((await db.query("SELECT id, slug FROM advogados")).rows.map((r) => [r.id, r.slug]));
+ok(slugDe[adv.caio] === "caio-pereira-melo" && slugDe[adv.karolina] === "karolina-kedma-araujo" && slugDe[adv.fernanda]?.startsWith("fernanda-")
+  && slugDe[adv.ana] === null && slugDe[adv.dev] === null && slugDe[adv.mkt] === null,
+  "Slug gerado só para advogados e sócios (estagiária, desenvolvedor e marketing ficam sem link)");
+ok((await db.query("UPDATE advogados SET slug = 'Caio Inválido' WHERE id = $1", [adv.guilherme]).catch((e) => ({ erro: e.message }))).erro !== undefined,
+  "Slug fora do formato é recusado pelo CHECK");
+
+const addLead = (quem, a) => como(quem, "SELECT crm_adicionar_lead_advogado($1, $2, $3, $4, $5, $6, $7, $8) AS id", a);
+const leadDe = async (id) => (await db.query(`SELECT f.advogado_id, f.origem_cadastro, f.telefone, f.etapa_funil, f.proxima_acao, a.canal, a.utm_campaign, a.utm_source,
+  a.advogado_id AS adv_campanha FROM fichas_clientes f LEFT JOIN crm_atribuicao_leads a ON a.ficha_id = f.id WHERE f.id = $1`, [id])).rows[0] ?? {};
+const dfuAntes = (await db.query("SELECT count(*)::int AS n FROM dfu_atendimentos")).rows[0].n;
+const l1 = await addLead("caio", ["Lead Indicação", "(66) 98111-2233", "tributario", "Execução fiscal", "indicacao", "boca-a-boca", null, adv.karolina]);
+const fl1 = await leadDe(l1.rows[0]?.id);
+ok(l1.erro === null && fl1.advogado_id === adv.caio && fl1.adv_campanha === adv.caio && fl1.origem_cadastro === "manual_crm" && fl1.telefone === "5566981112233"
+  && fl1.canal === "indicacao" && fl1.utm_campaign === "boca-a-boca" && fl1.proxima_acao === "Fazer o primeiro contato",
+  `Advogado cadastra lead: responsável é ele (p_advogado_id ignorado), com canal e campanha${l1.erro ? " — " + l1.erro : ""}`);
+ok((await db.query("SELECT count(*)::int AS n FROM dfu_atendimentos")).rows[0].n === dfuAntes, "Cadastro de lead não escreve em dfu_atendimentos (estado do bot intacto)");
+const l2 = await addLead("fernanda", ["Lead da Sócia", "66981114455", "trabalhista", null, "meta_ads", "camp-trab", "facebook", adv.karolina]);
+const fl2 = await leadDe(l2.rows[0]?.id);
+ok(l2.erro === null && fl2.advogado_id === adv.karolina && fl2.adv_campanha === adv.karolina && fl2.canal === "meta_ads" && fl2.utm_source === "facebook",
+  "Sócia cadastra lead para outro advogado");
+ok(/respons/i.test((await addLead("fernanda", ["Lead Teste", "66981116677", "civil", null, "manual", null, null, adv.dev])).erro ?? ""),
+  "Sócia não atribui lead à conta de desenvolvedor");
+const l3 = await addLead("dev", ["Lead do Dev", "66981118899", "civil", null, "manual", null, null, adv.caio]);
+ok(l3.erro === null && (await leadDe(l3.rows[0]?.id)).advogado_id === adv.dev && !ids(await como("fernanda", "SELECT id FROM fichas_clientes")).has(l3.rows[0]?.id),
+  "Desenvolvedor só cadastra lead de teste para si (isolado da equipe real)");
+ok(/42501|permiss/i.test((await addLead("mkt", ["Lead Mkt", "66981110011", "civil", null, "manual", null, null, null])).erro ?? ""), "Marketing não cadastra lead");
+ok(/permission denied/i.test((await addLead("anon", ["Lead Anon", "66981110011", "civil", null, "manual", null, null, null])).erro ?? ""), "anon não executa a RPC");
+for (const [a, desc] of [
+  [["Fulano", "", "civil", null, "manual", null, null, null], "telefone vazio"],
+  [["Fulano", "66981110011", "civil", null, "tiktok", null, null, null], "canal fora da lista"],
+  [["Fulano 529.982.247-25", "66981110011", "civil", null, "manual", null, null, null], "CPF no nome"],
+  [["Fulano", "66981110011", "civil", null, "manual", "campanha <script>", null, null], "campanha com HTML"],
+  [["Fulano", "66981110011", "penal", null, "manual", null, null, null], "área fora das 6"],
+]) ok((await addLead("caio", a)).erro !== null, `RPC recusa ${desc}`);
+
+const verLeads = async (quem) => (await como(quem, "SELECT ficha_id, advogado_id, convertido, qualificado, canal FROM vw_marketing_leads_advogados")).rows;
+const vCaio = await verLeads("caio");
+ok(vCaio.some((r) => r.ficha_id === l1.rows[0]?.id) && !vCaio.some((r) => r.ficha_id === l2.rows[0]?.id)
+  && vCaio.every((r) => r.advogado_id === adv.caio || r.advogado_id === null), "Advogado vê na view só os próprios leads (e os sem responsável da área)");
+const vSocia = await verLeads("fernanda");
+ok(vSocia.some((r) => r.ficha_id === l1.rows[0]?.id) && vSocia.some((r) => r.ficha_id === l2.rows[0]?.id) && !vSocia.some((r) => r.ficha_id === l3.rows[0]?.id),
+  "Sócia vê os leads de todo o escritório, sem os de teste");
+const vDev = await verLeads("dev");
+ok(vDev.length > 0 && vDev.every((r) => r.advogado_id === adv.dev), "Desenvolvedor vê só os próprios leads de teste (LGPD)");
+ok((await verLeads("mkt")).length === 0 && (await como("mkt", "SELECT * FROM vw_resumo_marketing_advogados")).rows.length === 0,
+  "Marketing não lê as views de leads (nome e telefone)");
+ok(/permission denied/i.test((await como("anon", "SELECT * FROM vw_marketing_leads_advogados")).erro ?? ""), "anon não lê as views");
+const resumo = Object.fromEntries((await como("fernanda", "SELECT * FROM vw_resumo_marketing_advogados")).rows.map((r) => [r.advogado_id, r]));
+const totalCaio = (await db.query("SELECT count(*)::int AS n FROM fichas_clientes WHERE advogado_id = $1", [adv.caio])).rows[0].n;
+ok(Number(resumo[adv.caio]?.total_leads) === totalCaio && !resumo[adv.dev] && !resumo[adv.ana] && resumo[adv.caio]?.advogado_slug === "caio-pereira-melo",
+  "Resumo da sócia: uma linha por advogado/sócio ativo, com o total certo");
+
+const mudarEtapa = (quem, id, etapa, acao = "Ligar para o cliente") =>
+  como(quem, "UPDATE fichas_clientes SET etapa_funil = $2, proxima_acao = $3, proxima_acao_em = CASE WHEN $3::text IS NULL THEN NULL ELSE now() + interval '1 day' END WHERE id = $1",
+    [id, etapa, acao]);
+const linhaView = async (id) => (await como("caio", "SELECT convertido, qualificado, ativo FROM vw_marketing_leads_advogados WHERE ficha_id = $1", [id])).rows[0] ?? {};
+ok((await mudarEtapa("caio", l1.rows[0]?.id, "horario_confirmado")).erro === null && (await linhaView(l1.rows[0]?.id)).qualificado === true
+  && (await linhaView(l1.rows[0]?.id)).convertido === false, "Horário confirmado = qualificado (não convertido)");
+ok((await mudarEtapa("caio", l1.rows[0]?.id, "cliente_ativo")).erro === null && (await linhaView(l1.rows[0]?.id)).convertido === true,
+  "Cliente ativo = convertido (fechado), pela mesma regra do Editar lead");
+ok(/próxima ação|proxima/i.test((await mudarEtapa("caio", l1.rows[0]?.id, "em_conversa", null)).erro ?? ""), "Lead ativo sem próxima ação é recusado (regra de ouro)");
+ok((await mudarEtapa("caio", l2.rows[0]?.id, "cliente_ativo")).afetadas === 0, "Advogado não muda a etapa do lead de outro advogado");
+
+// Link individual do formulário (?adv=slug) e advogado padrão do formulário.
+ok(/42501|sócio/i.test((await como("mkt", "UPDATE crm_formularios SET advogado_id = $1 WHERE id = $2", [adv.caio, formId])).erro ?? ""),
+  "Marketing não define o advogado padrão do formulário");
+ok(/ativo|23514/i.test((await como("fernanda", "UPDATE crm_formularios SET advogado_id = $1 WHERE id = $2", [adv.ana, formId])).erro ?? ""),
+  "Advogado padrão do formulário só pode ser advogado ou sócio");
+ok((await como("fernanda", "UPDATE crm_formularios SET advogado_id = $1 WHERE id = $2", [adv.caio, formId])).afetadas === 1, "Sócia define o advogado padrão do formulário");
+ok((await como("mkt", "UPDATE crm_formularios SET titulo = 'Teste de execução fiscal 2' WHERE id = $1", [formId])).erro === null,
+  "Marketing continua editando o formulário (sem mexer no advogado padrão)");
+await db.query("UPDATE advogados SET slug = 'ana-estagiaria' WHERE id = $1", [adv.ana]);
+const enviarCom = async (n, tel, slug) => {
+  await svcUm("SELECT crm_form_visita('teste-execucao', $1, '{}') AS r", [sess(n)]);
+  const r = (await svcUm(slug === undefined ? "SELECT crm_form_enviar($1, $2::jsonb) AS r" : "SELECT crm_form_enviar($1, $2::jsonb, $3) AS r",
+    slug === undefined ? [sess(n), resp("Acima de R$ 100 mil", { [idsPerg[4]]: tel })] : [sess(n), resp("Acima de R$ 100 mil", { [idsPerg[4]]: tel }), slug])).r;
+  return { r, ficha: (await db.query(`SELECT f.advogado_id, a.advogado_id AS adv_campanha FROM fichas_clientes f JOIN crm_atribuicao_leads a ON a.ficha_id = f.id
+    WHERE f.telefone = $1 AND f.origem_cadastro = 'formulario'`, [`55${tel.replace(/\D/g, "")}`])).rows[0] ?? {} };
+};
+const e1 = await enviarCom(30, "(66) 99230-0001", "karolina-kedma-araujo");
+ok(e1.r?.status === "qualificado" && e1.ficha.advogado_id === adv.karolina && e1.ficha.adv_campanha === adv.karolina,
+  "Link ?adv=slug: a ficha vai direto para o advogado (sem rodízio nem área) e a atribuição registra o advogado");
+const e2 = await enviarCom(31, "(66) 99230-0002", "nao-existe");
+ok(e2.ficha.advogado_id === adv.caio, "Slug desconhecido: vale o advogado padrão do formulário");
+const e3 = await enviarCom(32, "(66) 99230-0003", "ana-estagiaria");
+ok(e3.ficha.advogado_id === adv.caio, "Slug de estagiária não vale (só advogado ou sócio ativo)");
+const e4 = await enviarCom(33, "(66) 99230-0004");
+ok(e4.r?.status === "qualificado" && e4.ficha.advogado_id === adv.caio, "Versão antiga (2 argumentos) continua funcionando");
+await como("fernanda", "UPDATE crm_formularios SET advogado_id = NULL WHERE id = $1", [formId]);
+const e5 = await enviarCom(34, "(66) 99230-0005", null);
+ok(e5.ficha.advogado_id === null, "Sem link e sem padrão: ficha sem responsável da área (comportamento da v14)");
+
+// Bot: o lead com advogado fixo é atendido na agenda dele; sem campanha, rodízio de sempre.
+await salvarGrade("fernanda", adv.fernanda, [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dia_semana: d, ativo: true, hora_inicio: "08:00", hora_fim: "18:00",
+  tem_pausa_almoco: false, almoco_inicio: null, almoco_fim: null })), 60);
+const telFixo = "5566981114455"; // lead da sócia para a Karolina (trabalhista)
+await svcUm("SELECT dfu_receber($1, 'wamid.fixo.1', 'Oi', 'texto', 'Cliente Fixo') AS r", [telFixo]);
+const atFixo = (await db.query("SELECT ficha_id, advogado_id FROM dfu_atendimentos WHERE telefone = $1", [telFixo])).rows[0] ?? {};
+ok(atFixo.ficha_id === l2.rows[0]?.id && atFixo.advogado_id === adv.karolina, "Atendimento do bot cai na ficha cadastrada no CRM e no advogado dela");
+await db.query("UPDATE dfu_atendimentos SET area = 'trabalhista' WHERE telefone = $1", [telFixo]);
+const ofFixo = (await svcUm("SELECT dfu_ofertar($1) AS r", [telFixo])).r;
+ok(ofFixo?.ok === true && ofFixo.advogado_id === adv.karolina && ofFixo.slots.every((s) => s.advogado_id === adv.karolina),
+  `dfu_ofertar oferece só a agenda do advogado do lead${ofFixo?.motivo ? " — " + ofFixo.motivo : ""}`);
+const telLivre = "5566981117788";
+await svcUm("SELECT dfu_receber($1, 'wamid.livre.1', 'Oi', 'texto', 'Cliente Livre') AS r", [telLivre]);
+await db.query("UPDATE dfu_atendimentos SET area = 'trabalhista' WHERE telefone = $1", [telLivre]);
+ok((await svcUm("SELECT dfu_ofertar($1) AS r", [telLivre])).r?.advogado_id === adv.fernanda, "Lead do bot sem campanha: rodízio normal (quem tem mais horários)");
+await svcUm("SELECT dfu_receber('5566981118899', 'wamid.dev.1', 'Oi', 'texto', 'Cliente') AS r");
+ok((await db.query("SELECT ficha_id FROM dfu_atendimentos WHERE telefone = '5566981118899'")).rows[0]?.ficha_id === null,
+  "Conversa real nunca é ligada a ficha de teste do desenvolvedor");
+
+// Reaplicar a v16 limpa os desvios criados direto no banco real.
+await db.exec(`
+  CREATE FUNCTION public.eh_socio_ou_dev() RETURNS boolean LANGUAGE sql STABLE AS $f$ SELECT public.crm_cargo_atual() IN ('socio', 'desenvolvedor') $f$;
+  CREATE POLICY atribuicao_select_policy ON public.crm_atribuicao_leads FOR SELECT USING (public.eh_socio_ou_dev() OR advogado_id = public.advogado_atual_id());
+  CREATE POLICY atribuicao_insert_policy ON public.crm_atribuicao_leads FOR INSERT WITH CHECK (public.eh_socio_ou_dev() OR advogado_id = public.advogado_atual_id());
+  CREATE POLICY atribuicao_update_policy ON public.crm_atribuicao_leads FOR UPDATE USING (public.eh_socio_ou_dev()) WITH CHECK (public.eh_socio_ou_dev());
+  CREATE POLICY "Advogados ativos leem equipe" ON public.advogados FOR SELECT TO authenticated USING (true);
+  GRANT INSERT, UPDATE ON public.crm_atribuicao_leads TO authenticated;
+  CREATE FUNCTION public.sync_advogado_atribuicao() RETURNS trigger LANGUAGE plpgsql AS $f$
+    BEGIN UPDATE public.crm_atribuicao_leads SET advogado_id = NEW.advogado_id WHERE ficha_id = NEW.ficha_id; RETURN NEW; END $f$;
+  CREATE TRIGGER trg_sync_advogado_atribuicao AFTER INSERT OR UPDATE OF advogado_id ON public.dfu_atendimentos
+    FOR EACH ROW EXECUTE FUNCTION public.sync_advogado_atribuicao();
+`);
+const devAntes = (await como("dev", "SELECT id FROM advogados")).rows.length;
+const devAtribAntes = (await como("dev", "SELECT ficha_id FROM crm_atribuicao_leads")).rows.length;
+ok(devAntes > 1 && devAtribAntes > 1, "Simulação do banco real: com os desvios, o desenvolvedor lê a equipe e atribuições reais");
+const reaplicar = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261203_v16_leads_por_advogado.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+ok(reaplicar === null, `v16 é reaplicável${reaplicar ? " — " + reaplicar : ""}`);
+const sobras = (await db.query(`SELECT
+  (SELECT count(*)::int FROM pg_policies WHERE policyname IN ('atribuicao_select_policy', 'atribuicao_insert_policy', 'atribuicao_update_policy', 'Advogados ativos leem equipe')) AS pol,
+  (SELECT count(*)::int FROM pg_proc WHERE proname IN ('eh_socio_ou_dev', 'sync_advogado_atribuicao')) AS fn,
+  (SELECT count(*)::int FROM pg_trigger WHERE tgname = 'trg_sync_advogado_atribuicao') AS trg,
+  has_table_privilege('authenticated', 'crm_atribuicao_leads', 'INSERT') OR has_table_privilege('authenticated', 'crm_atribuicao_leads', 'UPDATE') AS escrita`)).rows[0];
+ok(sobras.pol === 0 && sobras.fn === 0 && sobras.trg === 0 && sobras.escrita === false,
+  "v16 remove as políticas temporárias, eh_socio_ou_dev(), o gatilho de sincronização e a escrita direta na atribuição");
+const atribDev = (await como("dev", "SELECT ficha_id FROM crm_atribuicao_leads")).rows.map((r) => r.ficha_id);
+const fichasDev = ids(await como("dev", "SELECT id FROM fichas_clientes"));
+ok((await como("dev", "SELECT id FROM advogados")).rows.length === 1 && atribDev.length > 0 && atribDev.every((id) => fichasDev.has(id)),
+  "Depois da v16, o desenvolvedor volta a ver só a própria linha e as atribuições das próprias fichas");
+
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;
 ok(semRls.length === 0, `Todas as tabelas do public com RLS${semRls.length ? ": faltam " + semRls.map((r) => r.relname).join(", ") : ""}`);
@@ -798,7 +943,9 @@ const PERMITIDAS = new Set(["pode_acessar_ficha", "advogado_atual_id", "crm_carg
   "crm_marketing_ve_ficha", "crm_marketing_painel", "crm_conversoes_reprocessar",
   // v14/v15: métricas e segredos (sócio/marketing) e disponibilidade/avisos (validam o chamador por dentro).
   "crm_formularios_metricas", "crm_segredo_definir", "crm_segredo_status", "verificar_advogado_disponivel",
-  "crm_status_disponibilidade", "crm_sugerir_horarios_alternativos", "crm_notificacao_reenviar"]);
+  "crm_status_disponibilidade", "crm_sugerir_horarios_alternativos", "crm_notificacao_reenviar",
+  // v16: cadastro de lead pelo CRM (valida o chamador por dentro).
+  "crm_adicionar_lead_advogado"]);
 const authExec = (await db.query("SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosecdef AND has_function_privilege('authenticated', p.oid, 'EXECUTE')")).rows.map((r) => r.proname);
 const inesperadas = authExec.filter((n) => !PERMITIDAS.has(n));
 ok(inesperadas.length === 0, `Funções SECURITY DEFINER para authenticated = só a lista aprovada (${authExec.length})${inesperadas.length ? ": inesperadas " + inesperadas.join(", ") : ""}`);

@@ -6,6 +6,7 @@ import { EditorFormulario } from "@/components/marketing/formularios/editor-form
 import { RespostasFormulario } from "@/components/marketing/formularios/respostas-formulario";
 import { AREAS_JURIDICAS, isAreaJuridica } from "@/lib/advogados";
 import { carregarFormulario, excluirFormulario, listarFormularios, type ResumoFormulario } from "@/lib/formularios";
+import { advogadosDeCampanha } from "@/lib/leads-advogados";
 import { STATUS_FORMULARIO_INFO, conversao, formularioVazio, type FormularioEdicao } from "@/lib/formularios-regras";
 
 const fmtNum = new Intl.NumberFormat("pt-BR");
@@ -30,6 +31,17 @@ export function ListaFormularios({ ehSocio, onAviso }: { ehSocio: boolean; onAvi
   const [editando, setEditando] = useState<FormularioEdicao | null>(null);
   const [abrindo, setAbrindo] = useState<string | null>(null);
   const [respostas, setRespostas] = useState<ResumoFormulario | null>(null);
+  // v16: só o sócio define o advogado padrão do formulário (e lê a equipe para os links ?adv=).
+  const [advogados, setAdvogados] = useState<{ id: string; nome: string; slug: string | null }[] | undefined>(undefined);
+
+  useEffect(() => {
+    if (!ehSocio) return;
+    let atual = true;
+    advogadosDeCampanha().then((a) => atual && setAdvogados(a));
+    return () => {
+      atual = false;
+    };
+  }, [ehSocio]);
 
   useEffect(() => {
     let atual = true;
@@ -137,7 +149,8 @@ export function ListaFormularios({ ehSocio, onAviso }: { ehSocio: boolean; onAvi
       </div>
 
       {editando && (
-        <EditorFormulario inicial={editando} onFechar={() => { setEditando(null); recarregar(); }} onSalvo={(m) => { onAviso(m); recarregar(); }} />
+        <EditorFormulario inicial={editando} advogados={ehSocio ? advogados : undefined}
+          onFechar={() => { setEditando(null); recarregar(); }} onSalvo={(m) => { onAviso(m); recarregar(); }} />
       )}
       {respostas && ehSocio && <RespostasFormulario formularioId={respostas.id} titulo={respostas.titulo} onFechar={() => setRespostas(null)} />}
     </div>

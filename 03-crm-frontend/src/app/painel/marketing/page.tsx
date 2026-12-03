@@ -138,7 +138,7 @@ export default function MarketingPage() {
             </div>
           ) : (
             <div className="space-y-8">
-              <section aria-label="Leads por canal" className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <section aria-label="Leads por canal" className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {CANAIS.map((c) => <CartaoCanal key={c} canal={c} linha={porCanal.get(c)} />)}
               </section>
 

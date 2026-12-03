@@ -20,7 +20,14 @@ test("Pedido do formulário: corpo estrito por ação", () => {
   const ok = validarPedidoFormulario({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" }, fbp: "fb.1.1764594309000.1234567890" });
   assert.ok(!("erro" in ok) && ok.acao === "enviar" && ok.fbp === "fb.1.1764594309000.1234567890");
   const fbpRuim = validarPedidoFormulario({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" }, fbp: "<script>" });
-  assert.ok(!("erro" in fbpRuim) && fbpRuim.acao === "enviar" && fbpRuim.fbp === null);
+  assert.ok(!("erro" in fbpRuim) && fbpRuim.acao === "enviar" && fbpRuim.fbp === null && fbpRuim.adv === null);
+  // v16: link individual do advogado (adv ou advogado_slug), mesmo formato do CHECK do banco.
+  const comAdv = validarPedidoFormulario({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" }, adv: "caio-pereira-melo" });
+  assert.ok(!("erro" in comAdv) && comAdv.acao === "enviar" && comAdv.adv === "caio-pereira-melo");
+  const comSlug = validarPedidoFormulario({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" }, advogado_slug: "karolina-kedma-araujo" });
+  assert.ok(!("erro" in comSlug) && comSlug.acao === "enviar" && comSlug.adv === "karolina-kedma-araujo");
+  for (const ruim of ["Caio", "../admin", "caio;drop", "x".repeat(81), 123])
+    assert.ok("erro" in validarPedidoFormulario({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" }, adv: ruim }), String(ruim));
 });
 
 test("CAPI do formulário: Lead de site só com ids técnicos; test_event_code quando configurado", () => {

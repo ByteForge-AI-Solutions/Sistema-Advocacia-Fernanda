@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { FormularioVisual } from "@/components/formularios/formulario-visual";
-import { carregarPublico, enviarRespostas, novaSessao, origemDaUrl, registrarProgresso, registrarVisita } from "@/lib/formularios";
+import { advogadoDaUrl, carregarPublico, enviarRespostas, novaSessao, origemDaUrl, registrarProgresso, registrarVisita } from "@/lib/formularios";
 import type { DefinicaoPublica } from "@/lib/formularios-regras";
 import { carregarPixel, lerFbp, rastrearLead } from "@/lib/meta-pixel";
 
@@ -53,7 +53,7 @@ export function FormularioPublico({ slug }: { slug: string }) {
         onIniciar={() => void registrarProgresso(sessao.current!, 1).catch(() => {})}
         onAvancar={(etapa) => void registrarProgresso(sessao.current!, etapa).catch(() => {})}
         onEnviar={async (respostas) => {
-          const r = await enviarRespostas(sessao.current!, respostas, lerFbp());
+          const r = await enviarRespostas(sessao.current!, respostas, lerFbp(), advogadoDaUrl(window.location.search));
           if (r.status === "qualificado" && r.eventId) rastrearLead(r.eventId);
           sessionStorage.removeItem(`formulario:${slug}`);
           return r;
