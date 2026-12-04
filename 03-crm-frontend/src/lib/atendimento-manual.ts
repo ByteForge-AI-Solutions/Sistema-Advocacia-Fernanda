@@ -65,6 +65,8 @@ export function validarAtendimento(dados: NovoAtendimento): ErrosAtendimento {
 /** Mensagens das recusas da RPC (HINT) em linguagem de usuário. */
 const MENSAGEM_HINT: Record<string, string> = {
   crm_sem_acesso: "Seu usuário não tem permissão para cadastrar atendimentos.",
+  // v17: login sem cadastro ativo em advogados (ex.: ativo vazio ou e-mail diferente do login).
+  crm_sem_perfil: "Seu login não está ligado a um cadastro ativo de advogado. Fale com a administração.",
   crm_ficha_nome: "Nome do cliente inválido.",
   crm_ficha_telefone: "Telefone inválido. Use DDD + número.",
   crm_ficha_area: "Área jurídica inválida.",

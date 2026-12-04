@@ -923,6 +923,51 @@ const fichasDev = ids(await como("dev", "SELECT id FROM fichas_clientes"));
 ok((await como("dev", "SELECT id FROM advogados")).rows.length === 1 && atribDev.length > 0 && atribDev.every((id) => fichasDev.has(id)),
   "Depois da v16, o desenvolvedor volta a ver só a própria linha e as atribuições das próprias fichas");
 
+console.log("\n8j. Novo atendimento (v17): todo advogado ativo cadastra; marketing e anon continuam fora");
+const criarV17 = (quem, nome) => como(quem, "SELECT crm_ficha_criar_manual($1, '', 'civil', '') AS id", [nome]);
+const respDe = async (id) => (await db.query("SELECT advogado_id FROM fichas_clientes WHERE id = $1", [id])).rows[0]?.advogado_id;
+// Karolina fica de fora: a seção 8e lota de propósito o limite de 30 cadastros/hora dela.
+for (const quem of ["guilherme", "caio", "kayo"]) {
+  const r = await criarV17(quem, `Cliente Novo ${quem}`);
+  ok(r.erro === null && (await respDe(r.rows[0]?.id)) === adv[quem], `${quem} cadastra novo atendimento como responsável${r.erro ? " — " + r.erro : ""}`);
+}
+const mkt17 = await como("mkt", "SELECT crm_ficha_criar_manual('Cliente Mkt', '', 'civil', '')");
+ok(/Sem permissão/i.test(mkt17.erro ?? ""), "Marketing digital continua sem cadastrar (cargo sem permissão)");
+ok(/permission denied/i.test((await criarV17("anon", "Cliente Anon")).erro ?? ""), "anon continua sem executar a RPC");
+
+// Simula o banco real: ativo NULL (o login deixa entrar, as funções exigiam ativo IS TRUE) e
+// funções alteradas direto no Supabase. Reaplicar a v17 precisa resolver as duas coisas.
+await db.exec(`
+  ALTER TABLE public.advogados ALTER COLUMN ativo DROP NOT NULL;
+  UPDATE public.advogados SET ativo = NULL WHERE id = '${adv.guilherme}';
+`);
+const semPerfil = await criarV17("guilherme", "Cliente Antes");
+ok(/login não está ligado/i.test(semPerfil.erro ?? ""), "Com ativo NULL, a RPC explica que o login não tem cadastro ativo (crm_sem_perfil)");
+await db.exec(`
+  CREATE OR REPLACE FUNCTION public.crm_ficha_criar_manual(p_nome text, p_telefone text, p_area text, p_resumo text)
+  RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
+  BEGIN
+    IF public.crm_cargo_atual() IS DISTINCT FROM 'socio' THEN
+      RAISE EXCEPTION 'Sem permissão para cadastrar atendimentos.' USING ERRCODE = '42501', HINT = 'crm_sem_acesso';
+    END IF;
+    RETURN NULL;
+  END $f$;
+`);
+ok(/Sem permissão/i.test((await criarV17("caio", "Cliente Drift")).erro ?? ""), "Simulação: versão alterada no banco recusa advogado (o erro relatado)");
+const reaplicarV17 = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261203_v17_permissao_novo_atendimento_advogados.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+ok(reaplicarV17 === null, `v17 é reaplicável${reaplicarV17 ? " — " + reaplicarV17 : ""}`);
+const depois = await criarV17("guilherme", "Cliente Depois");
+ok(depois.erro === null && (await respDe(depois.rows[0]?.id)) === adv.guilherme, "Depois da v17, o advogado com ativo NULL cadastra (NULL virou ativo)");
+ok((await criarV17("caio", "Cliente Depois Drift")).erro === null, "Depois da v17, a RPC alterada no banco volta à versão do repositório");
+const nn = (await db.query("SELECT is_nullable, column_default FROM information_schema.columns WHERE table_name = 'advogados' AND column_name = 'ativo'")).rows[0];
+ok(nn.is_nullable === "NO" && /true/.test(nn.column_default ?? ""), "advogados.ativo agora é NOT NULL com padrão true");
+ok(/Sem permissão/i.test((await como("mkt", "SELECT crm_ficha_criar_manual('Cliente Mkt 2', '', 'civil', '')")).erro ?? "")
+  && !ids(await como("fernanda", "SELECT id FROM fichas_clientes")).has((await criarV17("dev", "Cliente Dev 17")).rows[0]?.id),
+  "Depois da v17: marketing segue bloqueado e a ficha do desenvolvedor segue isolada da equipe real");
+ok(/permission denied/i.test((await como("caio", "INSERT INTO fichas_clientes (nome_cliente, telefone, area_identificada, resumo_fatos, advogado_id, proxima_acao, proxima_acao_em) VALUES ('x', '', 'civil', 'x', $1, 'y', now())", [adv.caio])).erro ?? ""),
+  "INSERT direto em fichas_clientes continua sem privilégio (só a RPC cadastra)");
+
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;
 ok(semRls.length === 0, `Todas as tabelas do public com RLS${semRls.length ? ": faltam " + semRls.map((r) => r.relname).join(", ") : ""}`);

@@ -521,6 +521,18 @@ leads_pg=(CLI/'src/app/painel/leads/page.tsx').read_text(encoding='utf-8')
 assert 'podeVerLeadsPorAdvogado(perfil.cargo)' in leads_pg and 'veEquipeNosLeads(perfil.cargo)' in leads_pg
 assert '"marketing_digital"' not in (CLI/'src/lib/leads-advogados-regras.ts').read_text(encoding='utf-8'), 'marketing digital não entra na tela de leads'
 
+# ===================== v17: "Novo atendimento" para todo advogado ativo =====================
+v17=(MIG/'20261203_v17_permissao_novo_atendimento_advogados.sql').read_text(encoding='utf-8')
+assert re.search(r'BEGIN\s*;',v17) and v17.count('$$') % 2 == 0 and v17.rstrip().endswith('COMMIT;'), 'v17: transação'
+v17_codigo=sem_comentarios(v17)
+assert 'CREATE POLICY' not in v17_codigo and 'GRANT INSERT' not in v17_codigo, 'v17 não abre INSERT direto em fichas (só a RPC cadastra)'
+rpc17=v17_codigo.split('CREATE OR REPLACE FUNCTION public.crm_ficha_criar_manual(')[1].split('$$;')[0]
+assert "v_cargo NOT IN ('advogado', 'socio', 'estagiario', 'desenvolvedor')" in rpc17 and 'marketing_digital' not in rpc17, 'marketing digital continua sem cadastrar'
+assert "SECURITY DEFINER SET search_path = ''" in rpc17 and 'v_eu, ' in rpc17.split('VALUES')[1], 'responsável = quem cadastra (JWT)'
+assert "lower(auth.jwt() ->> 'email')" in v17_codigo.split('FUNCTION public.advogado_atual_id()')[1].split('$$;')[0], 'identidade pelo e-mail do JWT'
+assert 'UPDATE public.advogados SET ativo = true WHERE ativo IS NULL' in v17_codigo
+assert 'crm_sem_perfil' in (CLI/'src/lib/atendimento-manual.ts').read_text(encoding='utf-8')
+
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
 assert 'FilaFichas' in (CLI/'src/app/painel/page.tsx').read_text(encoding='utf-8'), 'Painel original de fichas deve ser preservado'
