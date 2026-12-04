@@ -78,7 +78,7 @@ export default function MarketingPage() {
   if (!perfil) return null;
   if (!permitido) {
     return (
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-16">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10 sm:px-6 sm:py-16">
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
           <ShieldAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
           <p>O módulo de marketing é exclusivo de sócios e da equipe de marketing digital.</p>
@@ -90,7 +90,7 @@ export default function MarketingPage() {
   const atualizar = () => setVersao((v) => v + 1);
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10">
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-navy-950">
@@ -112,10 +112,10 @@ export default function MarketingPage() {
         )}
       </div>
 
-      <div role="tablist" aria-label="Seções do marketing" className="mt-6 flex gap-1 border-b border-slate-200">
+      <div role="tablist" aria-label="Seções do marketing" className="no-scrollbar -mx-4 mt-6 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-4 sm:mx-0 sm:px-0">
         {ABAS.map((a) => (
           <button key={a.valor} type="button" role="tab" aria-selected={aba === a.valor} onClick={() => setAba(a.valor)}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition ${aba === a.valor ? "border-navy-700 text-navy-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
+            className={`-mb-px min-h-11 shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition sm:min-h-0 ${aba === a.valor ? "border-navy-700 text-navy-900" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
             {a.label}
           </button>
         ))}
@@ -138,7 +138,7 @@ export default function MarketingPage() {
             </div>
           ) : (
             <div className="space-y-8">
-              <section aria-label="Leads por canal" className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <section aria-label="Leads por canal" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {CANAIS.map((c) => <CartaoCanal key={c} canal={c} linha={porCanal.get(c)} />)}
               </section>
 
@@ -162,11 +162,11 @@ export default function MarketingPage() {
 
               <section aria-label="Conversão por campanha">
                 <h2 className="mb-3 text-sm font-semibold text-slate-900">Conversão por campanha (anúncios)</h2>
-                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div className="moldura-tabela overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
                   {painel.por_campanha.length === 0 ? (
                     <p className="p-5 text-sm text-slate-500">Nenhum lead de anúncio no período.</p>
                   ) : (
-                    <table className="w-full text-left text-sm">
+                    <table className="tabela-cartoes w-full text-left text-sm">
                       <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                         <tr>
                           <th className="px-3 py-2">Campanha / anúncio</th>
@@ -181,16 +181,16 @@ export default function MarketingPage() {
                       <tbody className="divide-y divide-slate-100 tabular-nums">
                         {painel.por_campanha.map((l) => (
                           <tr key={`${l.canal}|${l.campanha}|${l.anuncio}`}>
-                            <td className="max-w-xs px-3 py-2 text-slate-800">
+                            <td className="cartao-titulo max-w-xs px-3 py-2 text-slate-800">
                               <span className="block truncate">{l.campanha ?? "(sem campanha)"}</span>
                               {l.anuncio && <span className="block truncate text-xs text-slate-500">Anúncio {l.anuncio}</span>}
                             </td>
-                            <td className="px-3 py-2 text-slate-600">{CANAL_INFO[l.canal].label}</td>
-                            <td className="px-3 py-2 text-right">{fmtNum.format(l.leads)}</td>
-                            <td className="px-3 py-2 text-right">{fmtNum.format(l.qualificados)}</td>
-                            <td className="px-3 py-2 text-right">{fmtNum.format(l.fechados)}</td>
-                            <td className="px-3 py-2 text-right">{pct(taxa(l.fechados, l.leads))}</td>
-                            {painel.mostra_valor && <td className="px-3 py-2 text-right">{formatarMoeda(l.valor_fechado)}</td>}
+                            <td data-label="Canal" className="px-3 py-2 text-slate-600">{CANAL_INFO[l.canal].label}</td>
+                            <td data-label="Leads" className="px-3 py-2 text-right">{fmtNum.format(l.leads)}</td>
+                            <td data-label="Qualificados" className="px-3 py-2 text-right">{fmtNum.format(l.qualificados)}</td>
+                            <td data-label="Fechados" className="px-3 py-2 text-right">{fmtNum.format(l.fechados)}</td>
+                            <td data-label="Fechamento" className="px-3 py-2 text-right">{pct(taxa(l.fechados, l.leads))}</td>
+                            {painel.mostra_valor && <td data-label="Valor contratado" className="px-3 py-2 text-right">{formatarMoeda(l.valor_fechado)}</td>}
                           </tr>
                         ))}
                       </tbody>

@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth-provider";
 import { MudarEtapaModal } from "@/components/leads/mudar-etapa-modal";
 import { NovoLeadModal } from "@/components/leads/novo-lead-modal";
 import { Toast } from "@/components/toast";
+import { TelefoneAcoes } from "@/components/ui/telefone-acoes";
 import { AREAS_JURIDICAS, buscarEquipeVisivel, isAreaJuridica, type MembroEquipe } from "@/lib/advogados";
 import { ETAPA_INFO } from "@/lib/funil";
 import {
@@ -25,11 +26,11 @@ const fmtPct = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const fmtData = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 const rotuloCanal = (c: string) => (isCanal(c) ? CANAL_INFO[c].label : c);
 
-function Cartao({ rotulo, valor, detalhe }: { rotulo: string; valor: string; detalhe?: string }) {
+function Cartao({ rotulo, valor, detalhe, className = "" }: { rotulo: string; valor: string; detalhe?: string; className?: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
-      <p className="text-sm text-slate-500">{rotulo}</p>
-      <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">{valor}</p>
+    <div className={`min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm sm:px-5 sm:py-4 ${className}`}>
+      <p className="text-xs text-slate-500 sm:text-sm">{rotulo}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-900 sm:text-3xl">{valor}</p>
       {detalhe && <p className="mt-1 text-xs text-slate-500">{detalhe}</p>}
     </div>
   );
@@ -96,7 +97,7 @@ export default function LeadsPorAdvogadoPage() {
   if (!perfil) return null;
   if (!permitido) {
     return (
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-16">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10 sm:px-6 sm:py-16">
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
           <ShieldAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
           <p>Leads por advogado é exclusivo de sócios, advogados titulares e da conta de desenvolvedor.</p>
@@ -106,12 +107,12 @@ export default function LeadsPorAdvogadoPage() {
   }
 
   const aba_ = (ativo: boolean) =>
-    `inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium transition ${
+    `inline-flex min-h-10 shrink-0 snap-start items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition sm:min-h-0 ${
       ativo ? "bg-navy-900 text-white shadow-sm" : "bg-white text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-50 hover:text-slate-900"}`;
   const selo = (ativo: boolean) => `rounded-full px-1.5 text-xs tabular-nums ${ativo ? "bg-white/15 text-white" : "bg-slate-100 text-slate-500"}`;
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10">
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-navy-950">
@@ -119,20 +120,20 @@ export default function LeadsPorAdvogadoPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-500">Origem de campanha, etapa e conversão de cada lead.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex">
           <button type="button" onClick={recarregar} disabled={carregando}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-white disabled:opacity-60">
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-white disabled:opacity-60 sm:min-h-0">
             <RefreshCw className={`size-4 ${carregando ? "animate-spin" : ""}`} aria-hidden /> Atualizar
           </button>
           <button type="button" onClick={() => setNovoAberto(true)}
-            className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy-800">
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy-800 sm:min-h-0">
             <Plus className="size-4" aria-hidden /> Adicionar lead
           </button>
         </div>
       </div>
 
       {comAbas && (
-        <div role="tablist" aria-label="Advogado" className="mt-6 flex gap-1.5 overflow-x-auto pb-1">
+        <div role="tablist" aria-label="Advogado" className="no-scrollbar -mx-4 mt-6 flex snap-x gap-2 overflow-x-auto scroll-smooth px-4 pb-1 sm:mx-0 sm:gap-1.5 sm:px-0">
           <button type="button" role="tab" aria-selected={aba === null} onClick={() => setAba(null)} className={aba_(aba === null)}>Todos</button>
           {resumo.map((r) => (
             <button key={r.advogado_id} type="button" role="tab" aria-selected={aba === r.advogado_id} onClick={() => setAba(r.advogado_id)}
@@ -152,12 +153,12 @@ export default function LeadsPorAdvogadoPage() {
         </p>
       )}
 
-      <section aria-label="Métricas" className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <section aria-label="Métricas" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Cartao rotulo="Total de leads" valor={m ? fmtNum.format(m.total) : "–"} detalhe={nomeDaAba ?? (comAbas ? "Todo o escritório" : undefined)} />
         <Cartao rotulo="Em andamento" valor={m ? fmtNum.format(m.emAndamento) : "–"} />
         <Cartao rotulo="Convertidos" valor={m ? fmtNum.format(m.convertidos) : "–"} detalhe="Cliente ativo ou contrato" />
         <Cartao rotulo="Taxa de conversão" valor={m ? `${fmtPct.format(taxaConversao(m))}%` : "–"} />
-        <Cartao rotulo="Conversões Ads enviadas" valor={m ? fmtNum.format(m.adsEnviadas) : "–"} />
+        <Cartao rotulo="Conversões Ads enviadas" valor={m ? fmtNum.format(m.adsEnviadas) : "–"} className="col-span-2 sm:col-span-1" />
       </section>
 
       <section aria-label="Leads" aria-busy={carregando} className="mt-8">
@@ -173,7 +174,64 @@ export default function LeadsPorAdvogadoPage() {
             <p className="mt-3 text-sm font-medium text-slate-700">Nenhum lead nesta visão</p>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <>
+          {/* Celular: um cartão por lead */}
+          <ul className="space-y-3 md:hidden">
+            {leads.map((l) => {
+              const etapa = ETAPA_INFO[l.etapa];
+              const campanha = l.utm_campaign ?? l.ad_headline;
+              return (
+                <li key={l.ficha_id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-slate-900">{l.nome_cliente}</p>
+                      <p className="text-xs text-slate-500">{fmtData.format(new Date(l.criado_em))}</p>
+                    </div>
+                    <span className={`inline-flex shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${etapa?.cor ?? "bg-slate-100 text-slate-700 ring-slate-500/25"}`}>
+                      {etapa?.label ?? l.etapa}
+                    </span>
+                  </div>
+                  <div className="mt-2"><TelefoneAcoes telefone={l.telefone} /></div>
+                  <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+                    <div className="min-w-0">
+                      <dt className="text-xs text-slate-500">Área</dt>
+                      <dd className="truncate text-slate-800">{isAreaJuridica(l.area) ? AREAS_JURIDICAS[l.area] : l.area}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs text-slate-500">Origem</dt>
+                      <dd className="truncate text-slate-800">{rotuloCanal(l.canal)}</dd>
+                    </div>
+                    {campanha && (
+                      <div className="col-span-2 min-w-0">
+                        <dt className="text-xs text-slate-500">Campanha</dt>
+                        <dd className="truncate text-slate-800">{campanha}</dd>
+                      </div>
+                    )}
+                    {comAbas && (
+                      <div className="col-span-2 min-w-0">
+                        <dt className="text-xs text-slate-500">Responsável</dt>
+                        <dd className="truncate text-slate-800">{l.advogado_nome ?? "Sem responsável"}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  {(l.convertido || l.conversao_ads_enviada) && (
+                    <p className="mt-2 flex flex-wrap gap-3">
+                      {l.convertido && <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700"><CircleCheck className="size-3.5" aria-hidden />Convertido</span>}
+                      {l.conversao_ads_enviada && <span className="inline-flex items-center gap-1 text-xs font-medium text-navy-700"><Megaphone className="size-3.5" aria-hidden />Ads enviada</span>}
+                    </p>
+                  )}
+                  <button type="button" onClick={() => setEditando(l)}
+                    className="mt-3 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg text-sm font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
+                    <Workflow className="size-4" aria-hidden /> Mudar etapa
+                  </button>
+                </li>
+              );
+            })}
+            {leads.length >= LIMITE_LEADS && <li className="px-1 text-xs text-slate-500">Mostrando os {LIMITE_LEADS} mais recentes.</li>}
+          </ul>
+
+          {/* md+: tabela */}
+          <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm md:block">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
@@ -229,6 +287,7 @@ export default function LeadsPorAdvogadoPage() {
             </table>
             {leads.length >= LIMITE_LEADS && <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">Mostrando os {LIMITE_LEADS} mais recentes.</p>}
           </div>
+          </>
         )}
       </section>
 

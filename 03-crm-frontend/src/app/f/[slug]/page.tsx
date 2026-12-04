@@ -7,7 +7,7 @@ import { FormularioPublico } from "@/components/formularios/formulario-publico";
  */
 export default function FormularioPage({ params }: { params: Promise<{ slug: string }> }) {
   return (
-    <Suspense fallback={<main className="min-h-screen" aria-busy="true" />}>
+    <Suspense fallback={<main className="min-h-dvh" aria-busy="true" />}>
       {params.then(({ slug }) => (
         <FormularioPublico slug={slug} />
       ))}

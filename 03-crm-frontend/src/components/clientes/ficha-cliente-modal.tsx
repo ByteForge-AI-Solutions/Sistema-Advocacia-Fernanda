@@ -80,7 +80,7 @@ export function FichaClienteModal({
             </button>
           </div>
         </header>
-        <div role="tablist" aria-label="Seções" className="flex gap-1 border-b border-slate-200 px-4">
+        <div role="tablist" aria-label="Seções" className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-4">
           {ABAS.map(({ valor, label, icone: Icone }) => (
             <button
               key={valor}
@@ -88,7 +88,7 @@ export function FichaClienteModal({
               role="tab"
               aria-selected={aba === valor}
               onClick={() => setAba(valor)}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium ${
+              className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium ${
                 aba === valor ? "border-navy-900 text-navy-950" : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
@@ -96,7 +96,7 @@ export function FichaClienteModal({
             </button>
           ))}
         </div>
-        <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
           {aba === "cadastro" && <AbaCadastro fichaId={ficha.id} nomeFicha={ficha.nome_cliente} onSalvo={setAviso} />}
           {aba === "honorarios" && (
             <AbaHonorarios ficha={ficha} perfil={perfil} onAviso={setAviso} onFunilAlterado={() => setAlterou(true)} />

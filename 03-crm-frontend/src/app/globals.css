@@ -19,3 +19,125 @@
   --color-navy-900: #142342;
   --color-navy-950: #0c162b;
 }
+
+/* ---------------------------------------------------------------------------
+ * Mobile (iOS Safari / Android Chrome)
+ * Estas regras ficam FORA de @layer de propósito: no Tailwind v4 as utilidades estão em
+ * @layer utilities, e CSS sem camada vence qualquer camada. Assim valem para todo o CRM,
+ * inclusive componentes protegidos por hash (ex.: reuniao-modal.tsx), sem editá-los.
+ * ------------------------------------------------------------------------- */
+
+/* Campo com fonte < 16px faz o iOS dar zoom ao tocar. No celular, todo campo de texto usa 16px
+   (equivale a "text-base md:text-sm"). */
+@media (max-width: 767.98px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Modais nativos (<dialog>) nunca passam da altura VISÍVEL da tela (dvh desconta a barra do
+   Safari). Quem tem rolagem interna continua igual; o rodapé usa pb-safe (área segura). */
+dialog:modal {
+  max-height: 90dvh;
+  max-width: calc(100vw - 1.5rem);
+}
+
+/* Rolagem horizontal sem barra visível (abas e chips no celular). */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Rodapé de modal acima da área segura (barra de gestos do iPhone). */
+@utility pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Tabela que vira cartões no celular (< md). A tabela continua igual a partir de md.
+   Uso: <table className="tabela-cartoes ..."> e data-label="Rótulo" em cada <td> de dado.
+   - td.cartao-titulo: primeira linha do cartão, em destaque e sem rótulo;
+   - td.cartao-acoes: botões ocupando a largura toda, com área de toque de 40 px;
+   - td vazio ou com .so-desktop some (a utilidade "hidden" do Tailwind perde para esta regra sem
+     camada). O <thead> fica só para leitores de tela. */
+@media (max-width: 767.98px) {
+  table.tabela-cartoes {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .tabela-cartoes thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .tabela-cartoes tbody {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .tabela-cartoes tbody > tr {
+    display: block;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.75rem;
+    background: var(--color-white);
+    padding: 0.75rem 1rem;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+  }
+  .tabela-cartoes tbody > tr > td {
+    display: block;
+    padding: 0.2rem 0;
+    text-align: left;
+    white-space: normal;
+    max-width: none;
+  }
+  .tabela-cartoes tbody > tr > td[data-label] {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    text-align: right;
+  }
+  .tabela-cartoes tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--color-slate-500);
+    text-align: left;
+  }
+  .tabela-cartoes tbody > tr > td.cartao-titulo {
+    padding-bottom: 0.4rem;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--color-slate-900);
+  }
+  .tabela-cartoes tbody > tr > td.cartao-acoes {
+    padding-top: 0.6rem;
+  }
+  .tabela-cartoes tbody > tr > td.cartao-acoes:empty,
+  .tabela-cartoes tbody > tr > td:empty,
+  .tabela-cartoes tbody > tr > td.so-desktop {
+    display: none;
+  }
+  .tabela-cartoes tbody > tr > td.cartao-acoes :is(button, a) {
+    display: inline-flex;
+    width: 100%;
+    min-height: 40px;
+    justify-content: center;
+    align-items: center;
+  }
+  /* Quem envolve a tabela perde a "moldura" no celular: os cartões já têm a sua. */
+  .moldura-tabela {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+}

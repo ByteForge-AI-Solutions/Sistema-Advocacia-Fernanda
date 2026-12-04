@@ -209,7 +209,7 @@ export default function ConversasBotPage() {
   if (!perfil) return null;
 
   return (
-    <main className="flex h-[calc(100dvh-6.5rem)] min-h-[520px] flex-col lg:h-dvh">
+    <main className="flex h-[calc(100dvh_-_3.5rem_-_env(safe-area-inset-top))] min-h-[480px] flex-col lg:h-dvh">
       <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
         <div>
           <h1 className="text-lg font-semibold text-navy-950">Atendimentos</h1>

@@ -31,9 +31,11 @@ export default function PainelLayout({ children }: LayoutProps<"/painel">) {
   }
 
   return (
-    <div className="flex flex-1 flex-col">
+    // overflow-x-clip (e não hidden): corta o vazamento lateral no celular sem criar um contêiner de
+    // rolagem, o que quebraria o cabeçalho sticky.
+    <div className="flex min-h-dvh flex-1 flex-col overflow-x-clip">
       <Sidebar perfil={perfil} onSair={() => void sair()} />
-      <div className="flex flex-1 flex-col lg:pl-64">{children}</div>
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-64">{children}</div>
     </div>
   );
 }

@@ -186,9 +186,9 @@ export function EditarLeadModal({
       ref={ref}
       onClose={onFechar}
       aria-labelledby="lead-titulo"
-      className="m-auto max-h-[92vh] w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-2xl bg-white p-0 shadow-2xl ring-1 ring-slate-900/10 backdrop:bg-navy-950/60"
+      className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-hidden rounded-2xl bg-white p-0 shadow-2xl ring-1 ring-slate-900/10 backdrop:bg-navy-950/60"
     >
-      <form onSubmit={handleSubmit} noValidate className="flex max-h-[92vh] flex-col">
+      <form onSubmit={handleSubmit} noValidate className="flex max-h-[90dvh] flex-col">
         <header className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="min-w-0">
             <h2 id="lead-titulo" className="text-lg font-semibold text-navy-950">Editar lead</h2>
@@ -199,7 +199,7 @@ export function EditarLeadModal({
           </button>
         </header>
 
-        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           {/* Status e próxima ação */}
           <section className="space-y-4">
             {funil ? (
@@ -462,11 +462,11 @@ export function EditarLeadModal({
           )}
         </div>
 
-        <footer className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
-          <button type="button" onClick={onFechar} className="rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-200/60">
+        <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50 px-5 pt-3 pb-safe sm:flex-row sm:justify-end sm:px-6 sm:py-4">
+          <button type="button" onClick={onFechar} className="min-h-11 rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-200/60 sm:min-h-0 sm:ring-0">
             Cancelar
           </button>
-          <button type="submit" disabled={salvando} className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-navy-800 disabled:opacity-60">
+          <button type="submit" disabled={salvando} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-navy-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-navy-800 disabled:opacity-60">
             {salvando && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
             Salvar lead
           </button>

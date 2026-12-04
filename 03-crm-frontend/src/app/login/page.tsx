@@ -46,7 +46,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-screen flex-1 lg:grid-cols-[1.05fr_1fr]">
+    <div className="grid min-h-dvh flex-1 lg:grid-cols-[1.05fr_1fr]">
       {/* Painel institucional */}
       <aside className="relative hidden overflow-hidden bg-navy-950 lg:flex lg:flex-col lg:justify-between lg:p-12">
         <div

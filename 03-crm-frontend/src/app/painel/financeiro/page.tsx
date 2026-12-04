@@ -114,7 +114,7 @@ export default function FinanceiroPage() {
   const nomes = new Map(equipe.map((m) => [m.id, m.nome]));
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10">
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-navy-950">
@@ -144,7 +144,7 @@ export default function FinanceiroPage() {
         <div className="flex justify-center py-24" role="status"><LoaderCircle className="size-6 animate-spin text-navy-700" aria-hidden /></div>
       ) : (
         <>
-          <section aria-label="Resumo" className="mt-8 grid gap-4 sm:grid-cols-3">
+          <section aria-label="Resumo" className="mt-6 grid gap-3 sm:mt-8 sm:grid-cols-3 sm:gap-4">
             <div className="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
               <p className="text-sm text-slate-500">Em atraso</p>
               <p className={`mt-1 text-3xl font-semibold ${resumo.atrasado > 0 ? "text-red-700" : "text-slate-900"}`}>{formatarMoeda(resumo.atrasado)}</p>
@@ -191,11 +191,11 @@ export default function FinanceiroPage() {
             )}
           </div>
 
-          <section aria-label="Parcelas" className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <section aria-label="Parcelas" className="moldura-tabela mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
             {visiveis.length === 0 ? (
               <p className="px-6 py-12 text-center text-sm text-slate-500">Nenhuma parcela neste filtro.</p>
             ) : (
-              <table className="w-full min-w-[760px] text-sm">
+              <table className="tabela-cartoes w-full min-w-[760px] text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-left text-xs font-medium text-slate-500">
                     <th scope="col" className="px-4 py-2.5 font-medium">Cliente</th>
@@ -212,20 +212,20 @@ export default function FinanceiroPage() {
                     const s = hoje ? statusParcela(p, hoje) : "pendente";
                     return (
                       <tr key={p.id}>
-                        <td className="px-4 py-2.5 text-slate-900">
+                        <td className="cartao-titulo px-4 py-2.5 text-slate-900">
                           {p.contrato.ficha?.nome_cliente ?? "—"}
                           {p.contrato.advogado_id !== perfil.id && nomes.get(p.contrato.advogado_id) && (
                             <span className="block text-xs text-slate-400">{nomes.get(p.contrato.advogado_id)}</span>
                           )}
                         </td>
-                        <td className="px-4 py-2.5 text-slate-600">
+                        <td data-label="Contrato" className="px-4 py-2.5 text-slate-600">
                           {TIPO_CONTRATO_LABEL[p.contrato.tipo]}
                           <span className="block max-w-56 truncate text-xs text-slate-400">{p.contrato.descricao}</span>
                         </td>
-                        <td className="px-4 py-2.5 tabular-nums text-slate-600">{p.numero}</td>
-                        <td className="px-4 py-2.5 tabular-nums text-slate-700">{fmtData(p.vencimento)}</td>
-                        <td className="px-4 py-2.5 text-right font-medium tabular-nums text-slate-900">{formatarMoeda(p.valor)}</td>
-                        <td className="px-4 py-2.5">
+                        <td data-label="Parcela" className="px-4 py-2.5 tabular-nums text-slate-600">{p.numero}</td>
+                        <td data-label="Vencimento" className="px-4 py-2.5 tabular-nums text-slate-700">{fmtData(p.vencimento)}</td>
+                        <td data-label="Valor" className="px-4 py-2.5 text-right font-medium tabular-nums text-slate-900">{formatarMoeda(p.valor)}</td>
+                        <td data-label="Situação" className="px-4 py-2.5">
                           <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS_PARCELA_INFO[s].badge}`}>{STATUS_PARCELA_INFO[s].label}</span>
                           {p.pago_em && (
                             <span className="block text-xs text-slate-400">
@@ -233,7 +233,7 @@ export default function FinanceiroPage() {
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-2.5 text-right">
+                        <td className="cartao-acoes px-4 py-2.5 text-right">
                           {!p.pago_em && (
                             <button
                               type="button"

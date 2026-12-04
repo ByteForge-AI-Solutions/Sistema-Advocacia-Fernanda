@@ -129,7 +129,7 @@ export default function DashboardPage() {
   const totalPerdas = perdas.reduce((t, p) => t + p.valor, 0);
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10">
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-navy-950">
@@ -169,7 +169,7 @@ export default function DashboardPage() {
         </div>
       ) : (
         <div className={`transition-opacity ${carregando ? "opacity-50" : ""}`} aria-busy={carregando}>
-          <section aria-label="Números principais" className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <section aria-label="Números principais" className="mt-6 grid grid-cols-2 gap-3 sm:mt-8 sm:gap-4 lg:grid-cols-4">
             <StatTile
               rotulo="Leads recebidos pelo bot"
               valor={fmtNum.format(dados.leads)}
@@ -262,7 +262,7 @@ export default function DashboardPage() {
               <p className="mt-5 text-sm text-slate-400">Sem movimentação no período.</p>
             ) : (
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[560px] text-sm">
+                <table className="tabela-cartoes w-full min-w-[560px] text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-left text-xs font-medium text-slate-500">
                       <th scope="col" className="py-2 pr-3 font-medium">Advogado(a)</th>
@@ -274,21 +274,21 @@ export default function DashboardPage() {
                   <tbody className="divide-y divide-slate-100">
                     {dados.por_advogado.map((a) => (
                       <tr key={a.advogado_id}>
-                        <td className="py-2.5 pr-3 text-slate-800">
+                        <td className="cartao-titulo py-2.5 pr-3 text-slate-800">
                           {a.nome}
                           {a.cargo === "estagiario" && <span className="ml-1 text-xs text-slate-400">· estagiário(a)</span>}
                           {a.cargo === "socio" && <span className="ml-1 text-xs text-slate-400">· sócio(a)</span>}
                         </td>
-                        <td className="py-2.5 pr-3">
-                          <span className="flex items-center gap-2">
+                        <td data-label="Fichas" className="py-2.5 pr-3">
+                          <span className="flex flex-1 items-center gap-2">
                             <span className="h-2.5 flex-1" aria-hidden>
                               <span className={`block h-2.5 rounded-r-[4px] ${COR_BARRA}`} style={{ width: `${Math.max(2, (a.fichas / maxFichasAdv) * 100)}%` }} />
                             </span>
                             <span className="w-8 text-right tabular-nums text-slate-700">{fmtNum.format(a.fichas)}</span>
                           </span>
                         </td>
-                        <td className="py-2.5 pr-3 text-right tabular-nums text-slate-700">{fmtNum.format(a.atendimentos)}</td>
-                        <td className="py-2.5 text-right tabular-nums text-slate-700">{fmtNum.format(a.reunioes)}</td>
+                        <td data-label="Atendimentos" className="py-2.5 pr-3 text-right tabular-nums text-slate-700">{fmtNum.format(a.atendimentos)}</td>
+                        <td data-label="Reuniões" className="py-2.5 text-right tabular-nums text-slate-700">{fmtNum.format(a.reunioes)}</td>
                       </tr>
                     ))}
                   </tbody>

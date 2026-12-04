@@ -22,6 +22,7 @@ import type { Advogado } from "@/lib/advogados";
 import { TEMPERATURA_INFO, situacaoProximaAcao } from "@/lib/leads";
 import { ETAPA_INFO, MOTIVO_PERDA_LABEL, etapaAtiva, horasAlemDoLimite, type EstadoCadencia } from "@/lib/funil";
 import { GerarDocumentosModal } from "@/components/documentos/gerar-documentos-modal";
+import { TelefoneAcoes } from "@/components/ui/telefone-acoes";
 import { assumirFicha, type Ficha } from "@/lib/fichas";
 import type { OrigemFicha } from "@/lib/origem-ficha";
 import {
@@ -291,10 +292,12 @@ export function FichaCard({
             <Clock className="size-3.5" aria-hidden />
             Chegou {tempoDecorrido(ficha.created_at)} · {formatoData.format(new Date(ficha.created_at))}
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="hidden items-center gap-1.5 sm:inline-flex">
             <Phone className="size-3.5" aria-hidden />
             {ficha.telefone.replace(/\D/g, "") ? formatarTelefone(ficha.telefone) : "Telefone não informado"}
           </span>
+          {/* Celular: telefone com WhatsApp e copiar (toque) */}
+          <span className="w-full sm:hidden"><TelefoneAcoes telefone={ficha.telefone} /></span>
           {ficha.qtd_documentos > 0 && (
             <span className="inline-flex items-center gap-1.5">
               <Paperclip className="size-3.5" aria-hidden />
@@ -311,7 +314,7 @@ export function FichaCard({
             <button
               type="button"
               onClick={() => setClienteAberto(true)}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 transition hover:bg-navy-50"
+              className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 sm:min-h-0 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 transition hover:bg-navy-50"
             >
               <Wallet className="size-3.5" aria-hidden />
               Cliente e honorários
@@ -321,7 +324,7 @@ export function FichaCard({
             <button
               type="button"
               onClick={() => setEditando(true)}
-              className={`${perfil ? "" : "ml-auto "}inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 transition hover:bg-navy-50`}
+              className={`${perfil ? "" : "ml-auto "}inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 sm:min-h-0 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 transition hover:bg-navy-50`}
             >
               <Pencil className="size-3.5" aria-hidden />
               Editar lead
@@ -330,7 +333,7 @@ export function FichaCard({
           <button
             type="button"
             onClick={() => setDocumentosAberto(true)}
-            className={`${ficha.lead.disponivel || perfil ? "" : "ml-auto "}inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 transition hover:bg-navy-50`}
+            className={`${ficha.lead.disponivel || perfil ? "" : "ml-auto "}inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 sm:min-h-0 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 transition hover:bg-navy-50`}
           >
             <FilePen className="size-3.5" aria-hidden />
             Gerar documentos

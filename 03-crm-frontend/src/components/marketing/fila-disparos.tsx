@@ -87,7 +87,7 @@ export function FilaDisparos({ versao, onAlterada, onAviso }: { versao: number; 
       </div>
       {erroAcao && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{erroAcao}</p>}
 
-      <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="moldura-tabela mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         {carregando ? (
           <div className="flex justify-center py-10" role="status">
             <LoaderCircle className="size-5 animate-spin text-navy-700" aria-hidden />
@@ -98,7 +98,7 @@ export function FilaDisparos({ versao, onAlterada, onAviso }: { versao: number; 
         ) : lista.length === 0 ? (
           <p className="p-5 text-sm text-slate-500">Nenhum disparo ainda. Eles aparecem quando um lead de anúncio é qualificado ou fecha contrato.</p>
         ) : (
-          <table className="w-full text-left text-sm">
+          <table className="tabela-cartoes w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="w-10 px-3 py-2"><span className="sr-only">Selecionar</span></th>
@@ -119,18 +119,21 @@ export function FilaDisparos({ versao, onAlterada, onAviso }: { versao: number; 
                         className="size-4 rounded border-slate-300" />
                     )}
                   </td>
-                  <td className="px-3 py-2 text-slate-700">{PLATAFORMA_LABEL[d.plataforma] ?? d.plataforma}</td>
-                  <td className="px-3 py-2 text-slate-700">{EVENTO_LABEL[d.evento] ?? d.evento}</td>
-                  <td className="px-3 py-2">
+                  <td className="cartao-titulo px-3 py-2 text-slate-700">
+                    {PLATAFORMA_LABEL[d.plataforma] ?? d.plataforma}
+                    <span className="md:hidden"> · {EVENTO_LABEL[d.evento] ?? d.evento}</span>
+                  </td>
+                  <td className="so-desktop px-3 py-2 text-slate-700">{EVENTO_LABEL[d.evento] ?? d.evento}</td>
+                  <td data-label="Status" className="px-3 py-2">
                     <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_ENVIO_INFO[d.status_envio].estilo}`}>
                       {STATUS_ENVIO_INFO[d.status_envio].label}
                     </span>
                   </td>
-                  <td className="px-3 py-2 text-xs text-slate-500" title={d.erro_tecnico ?? undefined}>
+                  <td data-label="Detalhe" className="px-3 py-2 text-xs text-slate-500" title={d.erro_tecnico ?? undefined}>
                     {d.status_envio === "enviado" && d.enviado_em ? `Enviado em ${fmtDataHora.format(new Date(d.enviado_em))}` : explicarErro(d.erro_tecnico)}
                     {d.tentativas > 1 ? ` · ${d.tentativas} tentativas` : ""}
                   </td>
-                  <td className="px-3 py-2 text-right text-xs tabular-nums text-slate-500">{fmtDataHora.format(new Date(d.criado_em))}</td>
+                  <td data-label="Criado" className="px-3 py-2 text-right text-xs tabular-nums text-slate-500">{fmtDataHora.format(new Date(d.criado_em))}</td>
                 </tr>
               ))}
             </tbody>

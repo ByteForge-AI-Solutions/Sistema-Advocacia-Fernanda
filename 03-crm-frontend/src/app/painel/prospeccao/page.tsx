@@ -204,7 +204,7 @@ export default function ProspeccaoPage() {
   if (!perfil) return null;
   if (!autorizado) {
     return (
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-10">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
         <p role="alert" className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-700 shadow-sm">
           <ShieldAlert className="mt-0.5 size-5 shrink-0 text-navy-700" aria-hidden />
           A prospecção de execuções fiscais está disponível apenas para sócios e advogados titulares.
@@ -214,7 +214,7 @@ export default function ProspeccaoPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-10">
+    <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-navy-950">
@@ -247,8 +247,8 @@ export default function ProspeccaoPage() {
           Consulta o DataJud (classe 1116) pela data de ajuizamento, no máximo 31 dias por busca. Sem datas, usa os últimos 7 dias. Depois, cada processo
           é cruzado com o DJEN (partes, CNPJ e polo ativo) e a base de CNPJ (telefone e e-mail). Isso leva alguns minutos e roda em etapas.
         </p>
-        <div className="mt-4 flex flex-wrap items-end gap-4">
-          <fieldset className="flex gap-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:flex sm:flex-wrap sm:items-end">
+          <fieldset className="flex flex-wrap gap-2">
             <legend className="mb-1 text-xs font-medium text-slate-600">Tribunais</legend>
             {TRIBUNAIS_PROSPECCAO.map((t) => (
               <label key={t} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-700 ring-1 ring-inset ring-slate-200">
@@ -331,8 +331,8 @@ export default function ProspeccaoPage() {
       </section>
 
       {/* ---------- Filtros da lista ---------- */}
-      <form onSubmit={aplicarFiltros} aria-label="Filtros" className="mt-8 flex flex-wrap items-end gap-4">
-        <fieldset className="flex gap-2">
+      <form onSubmit={aplicarFiltros} aria-label="Filtros" className="mt-8 grid grid-cols-1 gap-4 sm:flex sm:flex-wrap sm:items-end">
+        <fieldset className="flex flex-wrap gap-2">
           <legend className="mb-1 text-xs font-medium text-slate-600">Tribunal</legend>
           {TRIBUNAIS_PROSPECCAO.map((t) => (
             <button
@@ -379,7 +379,7 @@ export default function ProspeccaoPage() {
             className={`${campo} mt-1 w-36`}
           />
         </label>
-        <label className="flex min-w-56 flex-1 flex-col text-xs font-medium text-slate-600">
+        <label className="flex flex-1 flex-col text-xs font-medium text-slate-600 sm:min-w-56">
           Busca (nome, CNPJ ou nº do processo)
           <input
             type="search"
@@ -389,7 +389,7 @@ export default function ProspeccaoPage() {
             className={`${campo} mt-1`}
           />
         </label>
-        <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-800">
+        <button type="submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-800 sm:min-h-0">
           <Search className="size-4" aria-hidden /> Filtrar
         </button>
         <button
@@ -424,13 +424,13 @@ export default function ProspeccaoPage() {
           <span className="sr-only">Carregando…</span>
         </div>
       ) : (
-        <section aria-label="Oportunidades" className="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <section aria-label="Oportunidades" className="moldura-tabela mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
           {linhas.length === 0 ? (
             <p className="px-6 py-12 text-center text-sm text-slate-500">
               Nenhuma oportunidade com estes filtros. Busque processos novos acima ou importe a base da PGFN.
             </p>
           ) : (
-            <table className="w-full min-w-[1100px] text-sm">
+            <table className="tabela-cartoes w-full min-w-[1100px] text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-left text-xs font-medium text-slate-500">
                   <th scope="col" className="px-3 py-2.5 font-medium">CNPJ</th>
@@ -447,7 +447,7 @@ export default function ProspeccaoPage() {
               <tbody className="divide-y divide-slate-100">
                 {linhas.map((o) => (
                   <tr key={o.chave}>
-                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-700">
+                    <td data-label="CNPJ" className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-700">
                       {formatarCnpj(o.cnpj)}
                       {o.cadastro_verificado === false && (
                         <span className="block text-[11px] text-slate-400" title="Ainda não conferido na base da Receita: natureza jurídica e contato chegam no próximo &quot;Processar fila&quot;.">
@@ -455,22 +455,22 @@ export default function ProspeccaoPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 text-slate-900">
+                    <td className="cartao-titulo px-3 py-2.5 text-slate-900">
                       {o.nome ?? "—"}
                       {o.situacao_cadastral && o.situacao_cadastral.toUpperCase() !== "ATIVA" && (
                         <span className="block text-xs text-amber-700">Situação na Receita: {o.situacao_cadastral}</span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-600">{formatarData(o.data_distribuicao) || "—"}</td>
-                    <td className="px-3 py-2.5 text-slate-600">{o.polo_ativo ?? "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-600">{formatarCnj(o.numero_processo) || "—"}</td>
-                    <td className="px-3 py-2.5 text-slate-600">{o.tribunal ?? "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">
+                    <td data-label="Distribuição" className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-600">{formatarData(o.data_distribuicao) || "—"}</td>
+                    <td data-label="Polo ativo" className="px-3 py-2.5 text-slate-600">{o.polo_ativo ?? "—"}</td>
+                    <td data-label="Processo" className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-600">{formatarCnj(o.numero_processo) || "—"}</td>
+                    <td data-label="Tribunal" className="px-3 py-2.5 text-slate-600">{o.tribunal ?? "—"}</td>
+                    <td data-label="Valor" className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">
                       {formatarMoeda(o.valor_causa)}
                       {o.valor_fonte && <span className="block text-[11px] font-normal text-slate-400">{VALOR_FONTE_LABEL[o.valor_fonte] ?? o.valor_fonte}</span>}
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-slate-600">{o.classe ?? "—"}</td>
-                    <td className="px-3 py-2.5 text-xs text-slate-600">
+                    <td data-label="Classe" className="px-3 py-2.5 text-xs text-slate-600">{o.classe ?? "—"}</td>
+                    <td data-label="Contato" className="px-3 py-2.5 text-xs text-slate-600">
                       {o.telefone || o.email ? (
                         <>
                           {o.telefone && <span className="block">{o.telefone}</span>}

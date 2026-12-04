@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -11,10 +12,12 @@ import {
   Landmark,
   LogOut,
   Megaphone,
+  Menu,
   MessageCircle,
   Target,
   Scale,
   Wallet,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { CARGO_LABEL, type Advogado } from "@/lib/advogados";
@@ -84,117 +87,188 @@ function estaAtivo(pathname: string, href: string) {
   return href === "/painel" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** Miolo do menu (seções, perfil e Sair): o mesmo na barra fixa do desktop e na gaveta do celular. */
+function ConteudoMenu({ perfil, pathname, onSair, onNavegar }: {
+  perfil: Advogado;
+  pathname: string;
+  onSair: () => void;
+  onNavegar?: () => void;
+}) {
+  const secoes = secoesDo(perfil.cargo);
+  return (
+    <>
+      {perfil.cargo === "desenvolvedor" && (
+        <p className="mx-3 mt-4 rounded-md bg-amber-400/15 px-3 py-1.5 text-center text-[11px] font-semibold uppercase tracking-wide text-amber-200 ring-1 ring-amber-300/30">
+          Modo desenvolvedor
+        </p>
+      )}
+
+      <nav aria-label="Menu principal" className="flex-1 space-y-6 overflow-y-auto overscroll-contain px-3 py-6">
+        {secoes.map((secao) => (
+          <div key={secao.titulo}>
+            <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-navy-400">{secao.titulo}</p>
+            <div className="space-y-0.5">
+              {secao.itens.map(({ href, label, icone: Icone }) => {
+                const ativo = estaAtivo(pathname, href);
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={onNavegar}
+                    aria-current={ativo ? "page" : undefined}
+                    className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition lg:min-h-0 ${
+                      ativo ? "bg-white/10 text-white" : "text-navy-200 hover:bg-white/5 hover:text-white"
+                    }`}
+                  >
+                    <Icone className="size-4.5" aria-hidden />
+                    {label}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      <div className="border-t border-white/10 p-4 pb-safe lg:pb-4">
+        <div className="flex items-center gap-3">
+          <span
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/20"
+            aria-hidden
+          >
+            {iniciais(perfil.nome)}
+          </span>
+          <div className="min-w-0 leading-tight">
+            <p className="truncate text-sm font-medium text-white">{perfil.nome}</p>
+            <p className="text-xs text-navy-300">{CARGO_LABEL[perfil.cargo]}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onSair}
+          className="mt-4 flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-navy-200 transition hover:bg-white/5 hover:text-white lg:min-h-0"
+        >
+          <LogOut className="size-4" aria-hidden />
+          Sair
+        </button>
+      </div>
+    </>
+  );
+}
+
+function Marca() {
+  return (
+    <>
+      <Scale className="size-5" aria-hidden />
+      <span className="text-sm font-semibold">Dias e Fernandes</span>
+      <span className="text-[10px] uppercase tracking-[0.2em] text-navy-300">CRM</span>
+    </>
+  );
+}
+
+/**
+ * Desktop (lg+): barra lateral fixa. Celular e tablet: cabeçalho fixo com o título da página e o
+ * botão de menu, que abre uma gaveta lateral. A gaveta fecha ao tocar num link, no fundo
+ * escuro, no X ou com Esc, e trava a rolagem da página enquanto está aberta.
+ */
 export function Sidebar({ perfil, onSair }: { perfil: Advogado; onSair: () => void }) {
   const pathname = usePathname();
-  const secoes = secoesDo(perfil.cargo);
-  const itens = secoes.flatMap((s) => s.itens);
+  const [aberto, setAberto] = useState(false);
+  const botaoFechar = useRef<HTMLButtonElement>(null);
+  const botaoAbrir = useRef<HTMLButtonElement>(null);
+  const titulo = secoesDo(perfil.cargo).flatMap((s) => s.itens).find((i) => estaAtivo(pathname, i.href))?.label ?? "CRM";
+
+  useEffect(() => {
+    if (!aberto) return;
+    const rolagemAnterior = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    botaoFechar.current?.focus();
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAberto(false);
+    };
+    document.addEventListener("keydown", aoTeclar);
+    const abrir = botaoAbrir.current;
+    return () => {
+      document.body.style.overflow = rolagemAnterior;
+      document.removeEventListener("keydown", aoTeclar);
+      abrir?.focus();
+    };
+  }, [aberto]);
+
+  const fechar = () => setAberto(false);
 
   return (
     <>
       {/* Desktop: barra lateral fixa */}
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col bg-navy-950 lg:flex">
         <div className="flex h-16 items-center gap-2.5 border-b border-white/10 px-6 text-white">
-          <Scale className="size-5" aria-hidden />
-          <span className="text-sm font-semibold">Dias e Fernandes</span>
-          <span className="text-[10px] uppercase tracking-[0.2em] text-navy-300">CRM</span>
+          <Marca />
         </div>
-
-        {perfil.cargo === "desenvolvedor" && (
-          <p className="mx-3 mt-4 rounded-md bg-amber-400/15 px-3 py-1.5 text-center text-[11px] font-semibold uppercase tracking-wide text-amber-200 ring-1 ring-amber-300/30">
-            Modo desenvolvedor
-          </p>
-        )}
-
-        <nav aria-label="Menu principal" className="flex-1 space-y-6 overflow-y-auto px-3 py-6">
-          {secoes.map((secao) => (
-            <div key={secao.titulo}>
-              <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-navy-400">{secao.titulo}</p>
-              <div className="space-y-0.5">
-                {secao.itens.map(({ href, label, icone: Icone }) => {
-                  const ativo = estaAtivo(pathname, href);
-                  return (
-                    <Link
-                      key={href}
-                      href={href}
-                      aria-current={ativo ? "page" : undefined}
-                      className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                        ativo ? "bg-white/10 text-white" : "text-navy-200 hover:bg-white/5 hover:text-white"
-                      }`}
-                    >
-                      <Icone className="size-4.5" aria-hidden />
-                      {label}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </nav>
-
-        <div className="border-t border-white/10 p-4">
-          <div className="flex items-center gap-3">
-            <span
-              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/20"
-              aria-hidden
-            >
-              {iniciais(perfil.nome)}
-            </span>
-            <div className="min-w-0 leading-tight">
-              <p className="truncate text-sm font-medium text-white">{perfil.nome}</p>
-              <p className="text-xs text-navy-300">{CARGO_LABEL[perfil.cargo]}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onSair}
-            className="mt-4 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-navy-200 transition hover:bg-white/5 hover:text-white"
-          >
-            <LogOut className="size-4" aria-hidden />
-            Sair
-          </button>
-        </div>
+        <ConteudoMenu perfil={perfil} pathname={pathname} onSair={onSair} />
       </aside>
 
-      {/* Mobile/tablet: barra superior com as abas do menu */}
-      <header className="sticky top-0 z-20 bg-navy-950 lg:hidden">
-        <div className="flex h-14 items-center justify-between px-4">
-          <div className="flex items-center gap-2 text-white">
-            <Scale className="size-5" aria-hidden />
-            <span className="text-sm font-semibold">Dias e Fernandes</span>
-            {perfil.cargo === "desenvolvedor" && (
-              <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200 ring-1 ring-amber-300/30">
-                Dev
-              </span>
-            )}
-          </div>
+      {/* Celular e tablet: cabeçalho fixo com o título da página */}
+      <header className="sticky top-0 z-30 bg-navy-950 pt-[env(safe-area-inset-top)] lg:hidden">
+        <div className="flex h-14 items-center gap-2 px-2 sm:px-4">
           <button
+            ref={botaoAbrir}
             type="button"
-            onClick={onSair}
-            aria-label="Sair"
-            className="flex size-9 items-center justify-center rounded-lg text-navy-200 transition hover:bg-white/10 hover:text-white"
+            onClick={() => setAberto(true)}
+            aria-label="Abrir menu"
+            aria-expanded={aberto}
+            aria-controls="menu-gaveta"
+            className="flex size-11 shrink-0 items-center justify-center rounded-lg text-navy-100 transition hover:bg-white/10 hover:text-white"
           >
-            <LogOut className="size-4" />
+            <Menu className="size-5" aria-hidden />
           </button>
+          <p className="min-w-0 flex-1 truncate text-base font-semibold text-white">{titulo}</p>
+          {perfil.cargo === "desenvolvedor" && (
+            <span className="shrink-0 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200 ring-1 ring-amber-300/30">
+              Dev
+            </span>
+          )}
+          <span
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/20"
+            aria-hidden
+          >
+            {iniciais(perfil.nome)}
+          </span>
         </div>
-        <nav aria-label="Menu principal" className="flex gap-1 overflow-x-auto px-3 pb-2">
-          {itens.map(({ href, label, icone: Icone }) => {
-            const ativo = estaAtivo(pathname, href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                aria-current={ativo ? "page" : undefined}
-                className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  ativo ? "bg-white/10 text-white" : "text-navy-200 hover:text-white"
-                }`}
-              >
-                <Icone className="size-4" aria-hidden />
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
       </header>
+
+      {/* Gaveta (só abaixo de lg). Sempre no DOM para a transição; inerte quando fechada. */}
+      <div className={`fixed inset-0 z-40 lg:hidden ${aberto ? "" : "pointer-events-none"}`} aria-hidden={!aberto} inert={!aberto}>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Fechar menu"
+          onClick={fechar}
+          className={`absolute inset-0 bg-navy-950/60 transition-opacity duration-200 motion-reduce:transition-none ${aberto ? "opacity-100" : "opacity-0"}`}
+        />
+        <div
+          id="menu-gaveta"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu principal"
+          className={`absolute inset-y-0 left-0 flex w-[min(18rem,85vw)] flex-col bg-navy-950 pt-[env(safe-area-inset-top)] shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none ${
+            aberto ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          <div className="flex h-14 items-center gap-2.5 border-b border-white/10 pl-4 pr-2 text-white">
+            <Marca />
+            <button
+              ref={botaoFechar}
+              type="button"
+              onClick={fechar}
+              aria-label="Fechar menu"
+              className="ml-auto flex size-11 items-center justify-center rounded-lg text-navy-200 transition hover:bg-white/10 hover:text-white"
+            >
+              <X className="size-5" aria-hidden />
+            </button>
+          </div>
+          <ConteudoMenu perfil={perfil} pathname={pathname} onSair={() => { fechar(); onSair(); }} onNavegar={fechar} />
+        </div>
+      </div>
     </>
   );
 }

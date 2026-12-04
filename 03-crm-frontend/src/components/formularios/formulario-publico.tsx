@@ -37,17 +37,17 @@ export function FormularioPublico({ slug }: { slug: string }) {
   const e = estado?.slug === slug ? estado : null;
   if (!e) {
     return (
-      <main className="flex min-h-screen items-center justify-center" role="status">
+      <main className="flex min-h-dvh items-center justify-center" role="status">
         <LoaderCircle className="size-6 animate-spin text-slate-500" aria-hidden />
         <span className="sr-only">Carregando…</span>
       </main>
     );
   }
   if (!e.def) {
-    return <main className="flex min-h-screen items-center justify-center px-6 text-center text-slate-600">{e.erro}</main>;
+    return <main className="flex min-h-dvh items-center justify-center px-6 text-center text-slate-600">{e.erro}</main>;
   }
   return (
-    <main className="flex min-h-screen flex-col">
+    <main className="flex min-h-dvh flex-col">
       <FormularioVisual
         def={e.def}
         onIniciar={() => void registrarProgresso(sessao.current!, 1).catch(() => {})}
