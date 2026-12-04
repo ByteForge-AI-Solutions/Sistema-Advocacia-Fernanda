@@ -17,6 +17,17 @@ export const CAMPOS_QUALIFICACAO = [
 ] as const;
 export type CampoQualificacao = (typeof CAMPOS_QUALIFICACAO)[number];
 
+/**
+ * v19: respostas do "Diagnóstico de Dívidas Tributárias". Chegam só como resposta de pergunta
+ * ("Salvar como"), dentro de `respostas`; o banco converte em códigos e calcula status, prioridade
+ * e classificação (crm_diagnostico_classificar). Por isso NÃO são aceitas em `qualificacao` nem
+ * soltas no corpo: um link ou pedido forjado não escolhe a prioridade do lead.
+ */
+export const CAMPOS_DIAGNOSTICO = [
+  "tipo_divida", "valor_divida", "regime_tributario", "situacao_divida", "maior_problema",
+  "resultado_buscado", "decisor_financeiro", "prazo_resolucao",
+] as const;
+
 const LISTA = CAMPOS_QUALIFICACAO as readonly string[];
 const CONTROLE = /[\u0000-\u001F\u007F]/;
 

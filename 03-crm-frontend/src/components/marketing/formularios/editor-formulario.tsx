@@ -19,7 +19,7 @@ import {
   type StatusFormulario,
   type TipoPergunta,
 } from "@/lib/formularios-regras";
-import { CAMPOS_QUALIFICACAO, CAMPO_INFO, isCampoQualificacao, presetExecucaoFiscal, validarCampos } from "@/lib/qualificacao-regras";
+import { CAMPOS_SALVAR_COMO, CAMPO_INFO, isCampoSalvarComo, presetDiagnosticoTributario, presetExecucaoFiscal, validarCampos } from "@/lib/qualificacao-regras";
 
 type Aba = "geral" | "aparencia" | "perguntas" | "qualificacao" | "comportamento" | "notificacoes" | "integracoes";
 const ABAS: { valor: Aba; label: string }[] = [
@@ -27,6 +27,16 @@ const ABAS: { valor: Aba; label: string }[] = [
   { valor: "qualificacao", label: "Qualificação" }, { valor: "comportamento", label: "Comportamento" },
   { valor: "notificacoes", label: "Notificações" }, { valor: "integracoes", label: "Integrações" },
 ];
+
+// v18/v19: modelos de um clique na aba Perguntas.
+const MODELOS = [
+  { nome: "Qualificação — Execução Fiscal", modelo: presetExecucaoFiscal,
+    descricao: "Responsável, conhecimento do processo, análise e melhor horário. Os dados do processo podem vir no link da campanha:",
+    link: "?razao_social=…&numero_processo=…&tribunal=…" },
+  { nome: "Diagnóstico de Dívidas Tributárias (8 perguntas)", modelo: presetDiagnosticoTributario,
+    descricao: "Tipo, valor, regime, situação, problema, objetivo, quem decide e prazo. O CRM classifica o lead sozinho (prioridade e selo na Jornada).",
+    link: null },
+] as const;
 
 const campo = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-navy-500 focus:ring-2 focus:ring-navy-500/20";
 const rotulo = "block text-sm font-medium text-slate-700";
@@ -134,11 +144,11 @@ export function EditorFormulario({ inicial, onFechar, onSalvo, advogados }: {
 
   const regrasPossiveis = f.perguntas.map((p, i) => ({ ordem: i + 1, p }));
 
-  // v18: modelo de um clique. Formulário já salvo mantém endereço, título e status.
-  function aplicarPresetExecucaoFiscal() {
+  // v18/v19: modelos de um clique. Formulário já salvo mantém endereço, título e status.
+  function aplicarPreset(nome: string, modelo: (chave: () => string) => Partial<FormularioEdicao> & Pick<FormularioEdicao, "slug" | "titulo" | "subtitulo" | "status">) {
     const temConteudo = f.perguntas.some((p) => p.tipo !== "nome" && p.tipo !== "telefone") || f.regras.length > 0;
-    if (temConteudo && !window.confirm("Substituir as perguntas e regras atuais pelo modelo \"Qualificação — Execução Fiscal\"?")) return;
-    const m = presetExecucaoFiscal(novaChave);
+    if (temConteudo && !window.confirm(`Substituir as perguntas e regras atuais pelo modelo "${nome}"?`)) return;
+    const m = modelo(novaChave);
     setF((x) => ({
       ...x, ...m,
       slug: x.id || slugManual ? x.slug : m.slug,
@@ -252,19 +262,21 @@ export function EditorFormulario({ inicial, onFechar, onSalvo, advogados }: {
 
               {aba === "perguntas" && (
                 <>
-                  <div className="flex flex-col gap-3 rounded-xl border border-navy-100 bg-navy-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0 text-sm text-slate-700">
-                      <p className="font-medium text-navy-950">Modelo: Qualificação — Execução Fiscal</p>
-                      <p className="mt-0.5 text-xs text-slate-600">
-                        Responsável, conhecimento do processo, análise e melhor horário. Os dados do processo podem vir no link da campanha:
-                        <code className="ml-1 break-all rounded bg-white px-1 text-slate-700">?razao_social=…&amp;numero_processo=…&amp;tribunal=…</code>
-                      </p>
+                  {MODELOS.map((m) => (
+                    <div key={m.nome} className="flex flex-col gap-3 rounded-xl border border-navy-100 bg-navy-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 text-sm text-slate-700">
+                        <p className="font-medium text-navy-950">Modelo: {m.nome}</p>
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          {m.descricao}
+                          {m.link && <code className="ml-1 break-all rounded bg-white px-1 text-slate-700">{m.link}</code>}
+                        </p>
+                      </div>
+                      <button type="button" onClick={() => aplicarPreset(m.nome, m.modelo)} aria-label={`Usar modelo ${m.nome}`}
+                        className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
+                        <ListChecks className="size-4" aria-hidden /> Usar modelo
+                      </button>
                     </div>
-                    <button type="button" onClick={aplicarPresetExecucaoFiscal}
-                      className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
-                      <ListChecks className="size-4" aria-hidden /> Usar modelo
-                    </button>
-                  </div>
+                  ))}
                   {f.perguntas.map((p, i) => (
                     <div key={p.chave} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                       <div className="flex items-start gap-3">
@@ -285,12 +297,12 @@ export function EditorFormulario({ inicial, onFechar, onSalvo, advogados }: {
                           {p.tipo !== "nome" && p.tipo !== "telefone" && (
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                               <Interruptor checked={p.obrigatoria} onChange={(v) => mudaPergunta(i, { obrigatoria: v })} label="Obrigatória" />
-                              <label className="flex items-center gap-2 text-sm text-slate-700" title="Grava a resposta como dado estruturado do lead (Jornada do lead e aviso ao advogado)">
+                              <label className="flex items-center gap-2 text-sm text-slate-700" title="Grava a resposta como dado estruturado do lead (Jornada do lead e classificação automática)">
                                 <span className="shrink-0">Salvar como</span>
                                 <select className={`${campo} sm:w-64`} value={p.campo ?? ""} aria-label={`Salvar a resposta da pergunta ${i + 1} como`}
-                                  onChange={(e) => mudaPergunta(i, { campo: isCampoQualificacao(e.target.value) ? e.target.value : null })}>
+                                  onChange={(e) => mudaPergunta(i, { campo: isCampoSalvarComo(e.target.value) ? e.target.value : null })}>
                                   <option value="">Só no resumo da ficha</option>
-                                  {CAMPOS_QUALIFICACAO.filter((c) => CAMPO_INFO[c].tipos.includes(p.tipo) || c === p.campo).map((c) => (
+                                  {CAMPOS_SALVAR_COMO.filter((c) => CAMPO_INFO[c].tipos.includes(p.tipo) || c === p.campo).map((c) => (
                                     <option key={c} value={c}>{CAMPO_INFO[c].label}</option>
                                   ))}
                                 </select>

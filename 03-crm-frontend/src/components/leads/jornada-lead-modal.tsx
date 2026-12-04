@@ -6,7 +6,9 @@ import { TelefoneAcoes } from "@/components/ui/telefone-acoes";
 import { AREAS_JURIDICAS, isAreaJuridica } from "@/lib/advogados";
 import { ETAPA_INFO } from "@/lib/funil";
 import { CANAL_INFO, isCanal } from "@/lib/marketing-regras";
-import { STATUS_QUALIFICACAO_INFO, linhasQualificacao, statusQualificacao } from "@/lib/qualificacao-regras";
+import {
+  PRIORIDADE_DIAGNOSTICO_INFO, STATUS_DIAGNOSTICO_DESCRICAO, STATUS_QUALIFICACAO_INFO, classificacaoDiagnostico, linhasQualificacao, statusQualificacao,
+} from "@/lib/qualificacao-regras";
 import { carregarJornada, type JornadaLead } from "@/lib/rastreamento";
 
 const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -69,6 +71,9 @@ export function JornadaLeadModal({ fichaId, onFechar }: { fichaId: string; onFec
   const perfil = linhasQualificacao(j?.qualificacao_dados, "perfil").filter((l) => l.campo !== "idade" && l.campo !== "razao_social");
   const qualif = linhasQualificacao(j?.qualificacao_dados, "qualificacao");
   const processo = linhasQualificacao(j?.qualificacao_dados, "processo");
+  // v19: diagnóstico tributário (8 respostas) e o selo calculado pelo banco.
+  const diagnostico = linhasQualificacao(j?.qualificacao_dados, "diagnostico");
+  const classificacao = classificacaoDiagnostico(j?.qualificacao_dados);
   const etapa = j ? ETAPA_INFO[j.etapa] : null;
 
   return (
@@ -127,9 +132,19 @@ export function JornadaLeadModal({ fichaId, onFechar }: { fichaId: string; onFec
                   <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS_QUALIFICACAO_INFO[st].estilo}`}>
                     {STATUS_QUALIFICACAO_INFO[st].label}
                   </span>
-                  <span className="ml-2 text-xs text-slate-500">{STATUS_QUALIFICACAO_INFO[st].descricao}</span>
+                  <span className="ml-2 text-xs text-slate-500">
+                    {diagnostico.length > 0 ? STATUS_DIAGNOSTICO_DESCRICAO[st] : STATUS_QUALIFICACAO_INFO[st].descricao}
+                  </span>
                 </Item>
                 {qualif.map((l) => <Item key={l.campo} rotulo={l.rotulo}>{l.valor}</Item>)}
+                {classificacao && (
+                  <Item rotulo="Classificação automática (diagnóstico tributário)" largo>
+                    <span className={`inline-block max-w-full break-words rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${PRIORIDADE_DIAGNOSTICO_INFO[classificacao.prioridade].estilo}`}>
+                      {classificacao.texto}
+                    </span>
+                  </Item>
+                )}
+                {diagnostico.map((l) => <Item key={l.campo} rotulo={l.rotulo}>{l.valor}</Item>)}
                 {processo.length > 0 && (
                   <Item rotulo="Processo informado" largo>
                     {processo.map((l) => `${l.rotulo}: ${l.valor}`).join(" · ")}

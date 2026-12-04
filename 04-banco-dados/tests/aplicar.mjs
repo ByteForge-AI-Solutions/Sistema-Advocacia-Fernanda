@@ -23,6 +23,7 @@ export const MIGRACOES = [
   "20261203_v16_leads_por_advogado.sql",
   "20261203_v17_permissao_novo_atendimento_advogados.sql",
   "20261204_v18_rastreamento_ponta_a_ponta.sql",
+  "20261204_v19_formulario_diagnostico_tributario.sql",
 ];
 
 export async function montarBanco(raizRepo, migracoes = MIGRACOES) {

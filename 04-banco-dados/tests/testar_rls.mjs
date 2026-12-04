@@ -1109,6 +1109,128 @@ ok(/permission denied/i.test((await como("anon", "SELECT * FROM crm_templates_qu
   && /permission denied/i.test((await como("caio", "UPDATE crm_templates_qualificacao SET ativo = false")).erro ?? ""),
   "Template: anon não lê; o CRM não altera (só a service_role)");
 
+console.log("\n8l. Diagnóstico de Dívidas Tributárias (v19): formulário oficial e classificação automática do lead");
+const formDiag = async () => (await db.query(
+  "SELECT id, status, titulo, subtitulo, area_juridica, pontuacao_minima FROM crm_formularios WHERE slug = 'diagnostico-divida-tributaria'")).rows[0];
+const pergDiag = async (id) => (await db.query(
+  "SELECT id, ordem, texto_pergunta, tipo, campo, obrigatoria, opcoes FROM crm_formulario_perguntas WHERE formulario_id = $1 ORDER BY ordem", [id])).rows;
+const aplicarV19 = () => db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261204_v19_formulario_diagnostico_tributario.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+const fd0 = await formDiag();
+const pd0 = await pergDiag(fd0.id);
+await db.query("UPDATE crm_formularios SET status = 'no_ar' WHERE id = $1", [fd0.id]);
+// A seção 8k reaplicou a v18 (funções antigas): reaplicar a v19 aqui confere que ela é reaplicável e restaura.
+const reaplicarV19 = await aplicarV19();
+ok(reaplicarV19 === null, `v19 é reaplicável (inclusive depois de reaplicar a v18)${reaplicarV19 ? " — " + reaplicarV19 : ""}`);
+const fd = await formDiag();
+const pd = await pergDiag(fd.id);
+ok(fd.status === "no_ar" && fd.titulo === "Sua empresa possui dívidas tributárias?" && fd.area_juridica === "tributario" && fd.pontuacao_minima === 0
+  && fd.subtitulo === "Identifique possíveis alternativas jurídicas para regularizar os débitos tributários da sua empresa, avaliar descontos e condições de pagamento.",
+  "Formulário oficial: título, descrição e área; o status publicado é mantido ao reaplicar");
+ok(pd.length === 10 && JSON.stringify(pd.slice(0, 8).map((q) => q.texto_pergunta)) === JSON.stringify([
+    "Qual é o tipo de dívida da sua empresa?", "Qual é o valor aproximado da dívida tributária?", "Qual é o regime tributário da empresa?",
+    "Qual é a situação atual da dívida?", "Qual é o maior problema causado por essa dívida?", "Qual resultado você busca?",
+    "Quem toma as decisões financeiras da empresa?", "Quando pretende resolver essa situação?"])
+  && pd.slice(0, 8).every((q) => q.tipo === "multipla_escolha" && q.obrigatoria && q.campo && q.opcoes.every((o) => o.pontos === 0 && !o.desqualifica))
+  && JSON.stringify(pd.slice(0, 8).map((q) => q.opcoes.length)) === "[5,6,4,5,5,5,4,4]"
+  && pd[8].tipo === "nome" && pd[9].tipo === "telefone" && pd[3].opcoes[4].rotulo === "Contas bloqueadas ou bens penhorados.",
+  "As 8 perguntas oficiais na ordem exata, obrigatórias e sem desqualificar (+ nome e WhatsApp no fim)");
+ok(pd.every((q, i) => q.id === pd0[i]?.id)
+  && (await db.query("SELECT count(*)::int AS n FROM crm_formulario_regras_qualificacao WHERE formulario_id = $1", [fd.id])).rows[0].n === 0,
+  "Reaplicar não troca perguntas iguais (ids preservados) e a regra antiga da v14 sumiu");
+await db.query("UPDATE crm_formulario_perguntas SET texto_pergunta = 'Texto alterado à mão' WHERE formulario_id = $1 AND ordem = 1", [fd.id]);
+await aplicarV19();
+const pdR = await pergDiag(fd.id);
+ok(pdR[0].texto_pergunta === "Qual é o tipo de dívida da sua empresa?" && (await formDiag()).status === "no_ar",
+  "Pergunta diferente da oficial é restaurada; status continua o mesmo");
+
+const idsD = Object.fromEntries(pdR.map((q) => [q.ordem, q.id]));
+const rotD = Object.fromEntries(pdR.map((q) => [q.ordem, q.opcoes.map((o) => o.rotulo)]));
+const telD = (n) => `(66) 99250-00${String(n).padStart(2, "0")}`;
+const enviarD = async (n, escolhas, qualif = null) => {
+  const resp = { [idsD[9]]: "Rita Diagnóstico", [idsD[10]]: telD(n) };
+  escolhas.forEach((i, k) => { resp[idsD[k + 1]] = rotD[k + 1][i]; });
+  await svcUm("SELECT crm_form_visita('diagnostico-divida-tributaria', $1, '{}') AS r", [sess(70 + n)]);
+  return (await svcUm("SELECT crm_form_enviar($1, $2::jsonb, NULL, $3::jsonb) AS r",
+    [sess(70 + n), JSON.stringify(resp), qualif === null ? null : JSON.stringify(qualif)])).r;
+};
+const fichaD = async (n) => (await db.query(`SELECT id, prioridade, status_qualificacao, qualificacao_dados, resumo_fatos FROM fichas_clientes
+  WHERE telefone = $1 AND origem_cadastro = 'formulario'`, [`55${telD(n).replace(/\D/g, "")}`])).rows[0] ?? {};
+// Índices das opções: [tipo, valor, regime, situação, problema, resultado, quem decide, prazo].
+// valor: 0 até 50k, 1 50–100k, 2 100–300k, 3 300–500k, 4 500k–1mi, 5 acima de 1mi; situação: 0 atrasados,
+// 3 execução/citação, 4 bloqueio/penhora; quem decide: 0 proprietário, 1 sócios, 2 contador, 3 não decide;
+// prazo: 0 imediatamente, 1 30 dias, 2 90 dias, 3 pesquisando.
+const rA = await enviarD(1, [0, 2, 1, 4, 3, 2, 0, 1]);
+const fA = await fichaD(1);
+ok(rA?.status === "qualificado" && fA.prioridade === "alta" && fA.status_qualificacao === "qualificado" && rA?.status_qualificacao === "qualificado"
+  && fA.qualificacao_dados?.classificacao_diagnostico === "Alta Prioridade • Decisor • Dívida R$ 100k–300k"
+  && fA.qualificacao_dados?.prioridade_diagnostico === "alta" && fA.qualificacao_dados?.situacao_divida === "bloqueio_penhora",
+  "Contas bloqueadas/bens penhorados → prioridade alta, qualificado e selo 'Alta Prioridade • Decisor • Dívida R$ 100k–300k'");
+const DIAG_CAMPOS = ["tipo_divida", "valor_divida", "regime_tributario", "situacao_divida", "maior_problema", "resultado_buscado", "decisor_financeiro", "prazo_resolucao"];
+ok(DIAG_CAMPOS.every((c) => typeof fA.qualificacao_dados?.[c] === "string")
+  && /Diagnóstico de dívida tributária \(qualificado\): Alta Prioridade/.test(fA.resumo_fatos ?? "")
+  && ["Tipo de dívida: Impostos federais — Receita Federal ou PGFN", "Valor aproximado: De R$ 100 mil a R$ 300 mil", "Regime tributário: Lucro Presumido",
+      "Situação atual: Contas bloqueadas ou bens penhorados", "Maior problema: Dificuldade para emitir certidão negativa",
+      "Resultado buscado: Regularizar a situação fiscal da empresa", "Quem decide: É o proprietário e responsável pela decisão",
+      "Quando pretende resolver: Nos próximos 30 dias"].every((t) => (fA.resumo_fatos ?? "").includes(t)),
+  "As 8 respostas ficam em qualificacao_dados (códigos) e o diagnóstico organizado entra no resumo da ficha");
+await enviarD(2, [0, 0, 1, 3, 3, 2, 1, 2]);
+ok((await fichaD(2)).prioridade === "alta", "Execução fiscal ou citação judicial → prioridade alta (mesmo com dívida até R$ 50 mil)");
+await enviarD(3, [0, 2, 1, 0, 3, 2, 0, 0]);
+await enviarD(4, [0, 1, 1, 0, 3, 2, 0, 0]);
+const fC = await fichaD(3);
+ok(fC.prioridade === "alta" && fC.status_qualificacao === "qualificado" && (await fichaD(4)).prioridade === "media",
+  "Decisor que quer resolver imediatamente: alta a partir de R$ 100 mil; abaixo disso, média");
+const rD = await enviarD(5, [0, 3, 1, 0, 3, 2, 3, 1]);
+const fD = await fichaD(5);
+ok(rD?.status === "qualificado" && fD.id && fD.status_qualificacao === "indicacao_terceiro" && fD.prioridade === "baixa"
+  && fD.qualificacao_dados?.classificacao_diagnostico === "Baixa Prioridade • Não decisor • Dívida R$ 300k–500k",
+  "'Não sou responsável pela decisão' → indicacao_terceiro e prioridade baixa (a ficha é criada)");
+await enviarD(6, [0, 4, 1, 1, 3, 2, 0, 3]);
+const fE = await fichaD(6);
+ok(fE.status_qualificacao === "pendente" && fE.prioridade === "baixa", "'Estou apenas pesquisando' → pendente e prioridade baixa");
+await enviarD(7, [0, 3, 1, 2, 3, 2, 1, 1]);
+ok((await fichaD(7)).prioridade === "media" && (await fichaD(7)).status_qualificacao === "qualificado", "Demais leads qualificados → prioridade média");
+await enviarD(8, [0, 2, 1, 4, 3, 2, 3, 3]);
+ok((await fichaD(8)).prioridade === "alta" && (await fichaD(8)).status_qualificacao === "indicacao_terceiro",
+  "Alta vence baixa: conta bloqueada é urgente mesmo quando quem respondeu não decide");
+await enviarD(9, [0, 3, 1, 2, 3, 2, 1, 1], { prioridade_diagnostico: "alta", classificacao_diagnostico: "Alta Prioridade forjada",
+  situacao_divida: "Contas bloqueadas ou bens penhorados." });
+const fF = await fichaD(9);
+ok(fF.prioridade === "media" && fF.qualificacao_dados?.situacao_divida === "parcelamento_alto"
+  && fF.qualificacao_dados?.classificacao_diagnostico === "Média Prioridade • Decide com sócios • Dívida R$ 300k–500k",
+  "Prioridade e selo vindos de fora são descartados; a resposta do formulário vence o parâmetro");
+ok(Object.keys((await db.query("SELECT crm_qualificacao_normalizar($1::jsonb) AS q", [JSON.stringify({ tipo_divida: "CPF 529.982.247-25",
+  valor_divida: "R$ 123.456,00", prazo_resolucao: "<script>" })])).rows[0].q).length === 0,
+  "Diagnóstico só aceita as opções conhecidas (texto livre, documento ou HTML são descartados)");
+
+// Bot: novo dado do diagnóstico recalcula; dado que não mexe no diagnóstico preserva a prioridade editada.
+const botD = (await svcUm("SELECT crm_qualificacao_registrar($1, $2::jsonb) AS r",
+  [telD(3).replace(/\D/g, ""), JSON.stringify({ prazo_resolucao: "Estou apenas pesquisando." })])).r;
+const fC2 = await fichaD(3);
+ok(botD?.ok === true && fC2.prioridade === "baixa" && fC2.status_qualificacao === "pendente",
+  "crm_qualificacao_registrar com nova resposta do diagnóstico recalcula prioridade e status");
+await db.query("UPDATE fichas_clientes SET prioridade = 'alta' WHERE id = $1", [fF.id]);
+await svcUm("SELECT crm_qualificacao_registrar($1, $2::jsonb) AS r", [telD(9).replace(/\D/g, ""), JSON.stringify({ cidade: "Sinop" })]);
+ok((await fichaD(9)).prioridade === "alta", "Prioridade ajustada à mão continua enquanto o diagnóstico não muda");
+
+// Compatibilidade: formulário de Execução Fiscal (v18) e fichas sem diagnóstico não mudam.
+await enviarQ(67, "(66) 99240-0007", "karolina-kedma-araujo");
+const fq7 = (await db.query("SELECT prioridade, status_qualificacao, qualificacao_dados FROM fichas_clientes WHERE telefone = '5566992400007'")).rows[0] ?? {};
+ok(fq7.prioridade === "media" && fq7.status_qualificacao === "qualificado" && !("classificacao_diagnostico" in (fq7.qualificacao_dados ?? {}))
+  && !("prioridade_diagnostico" in (fq7.qualificacao_dados ?? {})), "Execução Fiscal continua igual: sem selo, prioridade média e status da v18");
+ok((await salvarForm("mkt", { ...formQBase, slug: "diag-mkt" }, [...PERGS_Q.slice(0, 2),
+    { ...PERG("multipla_escolha", "Quando pretende resolver?"), ordem: 3, campo: "prazo_resolucao", opcoes: [{ rotulo: "Imediatamente.", pontos: 0 }, { rotulo: "Estou apenas pesquisando.", pontos: 0 }] }])).erro === null
+  && (await salvarForm("mkt", { ...formQBase, slug: "diag-forjado" }, [...PERGS_Q.slice(0, 2),
+    { ...PERG("multipla_escolha", "Prioridade?"), ordem: 3, campo: "prioridade_diagnostico", opcoes: [{ rotulo: "Alta", pontos: 0 }, { rotulo: "Baixa", pontos: 0 }] }])).erro !== null,
+  "Construtor aceita os campos do diagnóstico no 'Salvar como' e recusa a prioridade como campo");
+const linhaD = (await como("mkt", "SELECT qualificacao_dados, status_qualificacao FROM vw_rastreamento_ponta_a_ponta WHERE ficha_id = $1", [fA.id])).rows[0] ?? {};
+ok(linhaD.qualificacao_dados?.classificacao_diagnostico === "Alta Prioridade • Decisor • Dívida R$ 100k–300k" && linhaD.status_qualificacao === "qualificado"
+  && (await como("mkt", "SELECT id FROM fichas_clientes WHERE id = $1", [fA.id])).rows.length === 0,
+  "Marketing vê o selo e as respostas na jornada, sem acesso à ficha (relato continua fechado)");
+ok(/permission denied/i.test((await como("caio", "UPDATE fichas_clientes SET qualificacao_dados = '{\"situacao_divida\": \"bloqueio_penhora\"}' WHERE id = $1", [f.caio])).erro ?? ""),
+  "O CRM não grava o diagnóstico direto na ficha (fora do GRANT de UPDATE)");
+
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;
 ok(semRls.length === 0, `Todas as tabelas do public com RLS${semRls.length ? ": faltam " + semRls.map((r) => r.relname).join(", ") : ""}`);

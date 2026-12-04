@@ -1,14 +1,22 @@
-// Qualificação estruturada e rastreamento (v18): campos, URL da campanha, preset e paraRpc. Dados fictícios.
+// Qualificação estruturada e rastreamento (v18/v19): campos, URL da campanha, presets, diagnóstico e paraRpc. Dados fictícios.
 // Uso: node --test 03-crm-frontend/tests/qualificacao.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  CAMPOS_DIAGNOSTICO,
   CAMPOS_QUALIFICACAO,
+  CAMPOS_SALVAR_COMO,
   CAMPO_INFO,
+  CODIGOS,
+  DIAGNOSTICO_TRIBUTARIO,
+  PRIORIDADE_DIAGNOSTICO_INFO,
+  STATUS_DIAGNOSTICO_DESCRICAO,
+  classificacaoDiagnostico,
   STATUS_QUALIFICACAO_INFO,
   buscaSemQualificacao,
   fichaDaUrl,
   linhasQualificacao,
+  presetDiagnosticoTributario,
   presetExecucaoFiscal,
   qualificacaoDaUrl,
   statusQualificacao,
@@ -68,4 +76,56 @@ test("Preset Execução Fiscal: válido, com nome/telefone, campos únicos, sem 
   assert.deepEqual(rpc.p_perguntas.map((p) => p.campo), [null, null, "razao_social", "idade", "eh_responsavel", "nome_responsavel_terceiro",
     "telefone_responsavel_terceiro", "conhecimento_previo", "interesse_analise", "melhor_horario"]);
   assert.ok(rpc.p_perguntas.every((p) => p.tipo !== "nome" && p.tipo !== "telefone" || p.campo === null));
+});
+
+test("Diagnóstico tributário (v19): 8 campos no 'Salvar como', nunca no link da campanha", () => {
+  assert.equal(CAMPOS_DIAGNOSTICO.length, 8);
+  assert.equal(CAMPOS_SALVAR_COMO.length, 23);
+  for (const c of CAMPOS_DIAGNOSTICO) {
+    assert.equal(CAMPO_INFO[c].grupo, "diagnostico");
+    assert.deepEqual(CAMPO_INFO[c].tipos, ["multipla_escolha"]);
+    assert.ok(Object.keys(CODIGOS[c] ?? {}).length >= 4, `${c}: códigos com rótulo`);
+  }
+  assert.equal(validarCampos(CAMPOS_DIAGNOSTICO.map((campo) => ({ tipo: "multipla_escolha", campo }))), null);
+  const busca = "?situacao_divida=bloqueio_penhora&prazo_resolucao=imediato&prioridade_diagnostico=alta&razao_social=Empresa";
+  assert.deepEqual(qualificacaoDaUrl(busca), { razao_social: "Empresa" }, "prioridade não se escolhe pela URL");
+});
+
+test("Preset Diagnóstico de Dívidas Tributárias: as 8 perguntas oficiais na ordem, obrigatórias, salvas no campo certo", () => {
+  let n = 0;
+  const f = { ...formularioVazio(), ...presetDiagnosticoTributario(() => `k${n++}`) };
+  assert.equal(validarFormulario(f), null);
+  assert.equal(validarCampos(f.perguntas), null);
+  assert.deepEqual([f.area_juridica, f.status, f.pontuacao_minima, f.regras.length], ["tributario", "rascunho", 0, 0]);
+  assert.equal(f.titulo, "Sua empresa possui dívidas tributárias?");
+  assert.notEqual(f.slug, "diagnostico-divida-tributaria", "não colide com o formulário oficial");
+  assert.deepEqual(f.perguntas.slice(0, 8).map((p) => p.texto_pergunta), [
+    "Qual é o tipo de dívida da sua empresa?", "Qual é o valor aproximado da dívida tributária?", "Qual é o regime tributário da empresa?",
+    "Qual é a situação atual da dívida?", "Qual é o maior problema causado por essa dívida?", "Qual resultado você busca?",
+    "Quem toma as decisões financeiras da empresa?", "Quando pretende resolver essa situação?"]);
+  assert.deepEqual(f.perguntas.map((p) => p.tipo).slice(8), ["nome", "telefone"]);
+  assert.deepEqual(f.perguntas.slice(0, 8).map((p) => p.opcoes.length), [5, 6, 4, 5, 5, 5, 4, 4]);
+  assert.deepEqual(f.perguntas[1].opcoes.map((o) => o.rotulo), ["Até R$ 50 mil.", "De R$ 50 mil a R$ 100 mil.", "De R$ 100 mil a R$ 300 mil.",
+    "De R$ 300 mil a R$ 500 mil.", "De R$ 500 mil a R$ 1 milhão.", "Acima de R$ 1 milhão."]);
+  assert.ok(f.perguntas.every((p) => p.obrigatoria && p.opcoes.every((o) => !o.desqualifica && o.pontos === 0)), "todo lead vira ficha; quem separa é a classificação");
+  assert.ok(!/garant|com certeza|%/i.test(JSON.stringify(f)), "sem promessa de resultado nem percentual (OAB)");
+  const rpc = paraRpc(f);
+  assert.deepEqual(rpc.p_perguntas.map((p) => p.campo), [...CAMPOS_DIAGNOSTICO, null, null]);
+  assert.deepEqual(DIAGNOSTICO_TRIBUTARIO.map((d) => d.campo), [...CAMPOS_DIAGNOSTICO]);
+});
+
+test("Jornada (v19): as 8 respostas legíveis e o selo de classificação gravado pelo banco", () => {
+  const q = { tipo_divida: "federal", valor_divida: "de_100k_300k", regime_tributario: "presumido", situacao_divida: "bloqueio_penhora",
+    maior_problema: "certidao", resultado_buscado: "proteger_patrimonio", decisor_financeiro: "proprietario", prazo_resolucao: "em_30_dias",
+    prioridade_diagnostico: "alta", classificacao_diagnostico: "Alta Prioridade • Decisor • Dívida R$ 100k–300k", razao_social: "Empresa" };
+  const l = linhasQualificacao(q, "diagnostico");
+  assert.deepEqual(l.map((x) => x.campo), [...CAMPOS_DIAGNOSTICO]);
+  assert.equal(l.find((x) => x.campo === "situacao_divida").valor, "Contas bloqueadas ou bens penhorados");
+  assert.equal(l.find((x) => x.campo === "valor_divida").valor, "De R$ 100 mil a R$ 300 mil");
+  assert.ok(!linhasQualificacao(q, "perfil").some((x) => x.campo.startsWith("prioridade") || x.campo.startsWith("classificacao")));
+  assert.deepEqual(classificacaoDiagnostico(q), { texto: "Alta Prioridade • Decisor • Dívida R$ 100k–300k", prioridade: "alta" });
+  assert.ok(PRIORIDADE_DIAGNOSTICO_INFO.alta.estilo && PRIORIDADE_DIAGNOSTICO_INFO.baixa.estilo);
+  assert.equal(classificacaoDiagnostico({ classificacao_diagnostico: "X", prioridade_diagnostico: "urgentissima" }), null);
+  assert.equal(classificacaoDiagnostico({ razao_social: "Empresa" }), null, "Execução Fiscal e genéricos: sem selo");
+  assert.equal(STATUS_DIAGNOSTICO_DESCRICAO.pendente, "Está apenas pesquisando.");
 });

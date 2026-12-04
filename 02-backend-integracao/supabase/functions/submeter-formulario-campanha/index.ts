@@ -17,6 +17,12 @@
  *   idade, status, horário e o bloco legível no resumo. A ficha, a qualificação e a jornada ficam só
  *   no CRM: esta função não envia nada ao WhatsApp do advogado (o campo "notificar" do banco é ignorado).
  *
+ * Diagnóstico de Dívidas Tributárias (v19): as 8 respostas vão em `respostas` como qualquer pergunta.
+ *   O banco (crm_form_enviar + gatilho crm_fichas_qualificacao) as converte em códigos e calcula
+ *   status_qualificacao, prioridade da ficha e qualificacao_dados.classificacao_diagnostico. Esta função
+ *   não calcula nem repassa classificação: os campos do diagnóstico em `qualificacao` (ou soltos no
+ *   corpo) são recusados com 400 (validarQualificacao), para ninguém forjar a própria prioridade.
+ *
  * Público: supabase functions deploy submeter-formulario-campanha --no-verify-jwt
  * Proteções: CORS/Origin só do CRM (CRM_ORIGENS), corpo de até 32 KB, limite por IP e por ação
  * (inclusive para pedidos válidos: o endpoint não tem login), pedido inválido conta falha por IP.

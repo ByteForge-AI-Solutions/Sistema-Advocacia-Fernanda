@@ -583,6 +583,49 @@ assert 'cargo !== "marketing_digital"' in regras18, 'marketing digital vê os le
 rast_crm=(CLI/'src/lib/rastreamento.ts').read_text(encoding='utf-8')
 assert 'vw_rastreamento_ponta_a_ponta' in rast_crm and 'fichas_clientes' not in rast_crm and 'resumo_fatos' not in rast_crm
 
+# ===================== v19: Diagnóstico de Dívidas Tributárias e classificação automática =====================
+v19=(MIG/'20261204_v19_formulario_diagnostico_tributario.sql').read_text(encoding='utf-8')
+assert re.search(r'BEGIN\s*;',v19) and v19.count('$$') % 2 == 0 and v19.rstrip().endswith('COMMIT;'), 'v19: transação'
+v19_codigo=sem_comentarios(v19)
+assert 'DROP TABLE' not in v19_codigo.upper() and 'SECURITY DEFINER' not in v19_codigo, 'v19 não apaga tabela nem cria SECURITY DEFINER'
+for proibido in ('FUNCTION public.pode_acessar_ficha', 'FUNCTION public.dfu_', 'FUNCTION public.crm_form_enviar', 'auth.uid()',
+                 'GRANT UPDATE', 'GRANT INSERT', 'CREATE POLICY', 'ultima_atribuicao ='):
+    assert proibido not in v19_codigo, f'v19: {proibido}'
+assert '20261204_v19_formulario_diagnostico_tributario.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v19 na lista MIGRACOES'
+# Campos: CHECK = construtor (salvar) = CRM (15 + 8) = Edge (15 + 8); o diagnóstico nunca vem pela URL nem pelo corpo.
+def lista_ts(txt, nome):
+    return re.findall(r'"([a-z_]+)"', txt.split(f'export const {nome} = [')[1].split('] as const')[0])
+qr19=(CLI/'src/lib/qualificacao-regras.ts').read_text(encoding='utf-8')
+fl19=(FN/'_shared/ficha-lead.ts').read_text(encoding='utf-8')
+diag_crm, diag_edge = lista_ts(qr19, 'CAMPOS_DIAGNOSTICO'), lista_ts(fl19, 'CAMPOS_DIAGNOSTICO')
+check19=[c for c in re.findall(r"'([a-z_]+)'", v19_codigo.split('CONSTRAINT perguntas_campo_valido')[1].split(';')[0]) if c not in ('nome', 'telefone')]
+salvar19=re.findall(r"'([a-z_]+)'", v19_codigo.split("p->>'campo' NOT IN (")[1].split(') THEN')[0])
+assert len(diag_crm)==8 and diag_crm==diag_edge, 'campos do diagnóstico iguais no CRM e na Edge'
+assert sorted(check19)==sorted(salvar19)==sorted(campos_crm+diag_crm)==sorted(campos_ts+diag_edge) and len(check19)==23, \
+    'campos de "Salvar como" iguais no CHECK, no construtor, no CRM e na Edge (15 + 8)'
+assert 'const LISTA = CAMPOS_QUALIFICACAO as readonly string[]' in fl19 and 'CAMPOS_DIAGNOSTICO' not in (FN/'_shared/formularios.ts').read_text(encoding='utf-8'), \
+    'Edge: diagnóstico fora da qualificação aceita no corpo (prioridade não se forja)'
+assert 'for (const k of CAMPOS_QUALIFICACAO)' in qr19.split('export function qualificacaoDaUrl')[1].split('\n}\n')[0], 'CRM: diagnóstico fora do link da campanha'
+# Rótulos dos códigos: banco (crm_diagnostico_rotulo) = CRM (CODIGOS).
+rot_sql=set(re.findall(r"\('([a-z_]+)', '([a-z0-9_]+)', '([^']+)'\)", v19_codigo.split('FUNCTION public.crm_diagnostico_rotulo')[1].split('$$;')[0]))
+codigos_ts=qr19.split('export const CODIGOS')[1].split('\n};\n')[0]
+rot_ts=set()
+for c in diag_crm:
+    bloco=codigos_ts.split(f'  {c}: {{')[1].split('}')[0]
+    rot_ts |= {(c, k, v) for k, v in re.findall(r'([a-z0-9_]+): "([^"]+)"', bloco)}
+assert rot_sql==rot_ts and len(rot_sql)==38, 'rótulos do diagnóstico iguais no banco e no CRM'
+# Perguntas oficiais: as mesmas no formulário da migração e no modelo do CRM.
+perg_sql=json.loads(v19.split('$perguntas$')[1])
+seq_sql=[s for q in perg_sql[:8] for s in [q['campo'], q['texto_pergunta'], *q['opcoes']]]
+seq_ts=re.findall(r'"([^"]+)"', qr19.split('export const DIAGNOSTICO_TRIBUTARIO')[1].split('\n];\n')[0])
+assert seq_sql==seq_ts and [q['tipo'] for q in perg_sql[8:]]==['nome', 'telefone'], 'perguntas do diagnóstico iguais na migração e no modelo do CRM'
+# Classificação: o banco decide; o gatilho grava a prioridade só com diagnóstico; status recalculado.
+gat19=v19_codigo.split('FUNCTION public.crm_fichas_qualificacao()')[1].split('$$;')[0]
+assert "NEW.qualificacao_dados ? 'prioridade_diagnostico'" in gat19 and "NEW.prioridade := NEW.qualificacao_dados->>'prioridade_diagnostico'" in gat19
+assert 'RETURN o || public.crm_diagnostico_classificar(o)' in v19_codigo, 'prioridade e selo sempre recalculados (nunca aceitos de fora)'
+assert 'DIAGNOSTICO_TRIBUTARIO' in qr19 and 'presetDiagnosticoTributario' in (CLI/'src/components/marketing/formularios/editor-formulario.tsx').read_text(encoding='utf-8')
+assert 'classificacaoDiagnostico' in (CLI/'src/components/leads/jornada-lead-modal.tsx').read_text(encoding='utf-8')
+
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
 assert 'FilaFichas' in (CLI/'src/app/painel/page.tsx').read_text(encoding='utf-8'), 'Painel original de fichas deve ser preservado'

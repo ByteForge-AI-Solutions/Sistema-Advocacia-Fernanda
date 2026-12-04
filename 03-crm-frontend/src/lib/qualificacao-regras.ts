@@ -1,10 +1,12 @@
 /**
- * Qualificação estruturada e rastreamento de ponta a ponta (v18): regras puras (node --test, sem
+ * Qualificação estruturada e rastreamento de ponta a ponta (v18/v19): regras puras (node --test, sem
  * banco e sem import de valor). Espelho de crm_qualificacao_normalizar/crm_qualificacao_status
- * (migração v18) e de CAMPOS_QUALIFICACAO da Edge (_shared/ficha-lead.ts); quem decide é o banco.
+ * (migrações v18 e v19) e de CAMPOS_QUALIFICACAO/CAMPOS_DIAGNOSTICO da Edge (_shared/ficha-lead.ts).
+ * Quem decide (status, prioridade, classificação) é o banco; aqui só se exibe o que ele gravou.
  */
 import type { FormularioEdicao, PerguntaEdicao } from "./formularios-regras";
 
+/** Campos aceitos no link da campanha (e no corpo enviado à Edge) e no "Salvar como". */
 export const CAMPOS_QUALIFICACAO = [
   "idade", "razao_social", "cidade", "eh_responsavel", "nome_responsavel_terceiro", "telefone_responsavel_terceiro",
   "numero_processo", "tribunal", "exequente", "data_distribuicao", "valor_causa", "situacao_citacao",
@@ -15,9 +17,23 @@ export function isCampoQualificacao(v: unknown): v is CampoQualificacao {
   return typeof v === "string" && (CAMPOS_QUALIFICACAO as readonly string[]).includes(v);
 }
 
-type Grupo = "perfil" | "processo" | "qualificacao";
+/**
+ * v19: diagnóstico tributário. Só pelo "Salvar como" (resposta de pergunta) ou pelo bot; NUNCA pela
+ * URL nem pelo corpo da Edge: é deles que o banco calcula a prioridade do lead.
+ */
+export const CAMPOS_DIAGNOSTICO = [
+  "tipo_divida", "valor_divida", "regime_tributario", "situacao_divida", "maior_problema",
+  "resultado_buscado", "decisor_financeiro", "prazo_resolucao",
+] as const;
+export const CAMPOS_SALVAR_COMO = [...CAMPOS_QUALIFICACAO, ...CAMPOS_DIAGNOSTICO] as const;
+export type CampoSalvarComo = (typeof CAMPOS_SALVAR_COMO)[number];
+export function isCampoSalvarComo(v: unknown): v is CampoSalvarComo {
+  return typeof v === "string" && (CAMPOS_SALVAR_COMO as readonly string[]).includes(v);
+}
+
+type Grupo = "perfil" | "processo" | "qualificacao" | "diagnostico";
 /** Rótulo, grupo e tipos de pergunta em que o campo faz sentido ("Salvar como" no editor). */
-export const CAMPO_INFO: Record<CampoQualificacao, { label: string; grupo: Grupo; tipos: readonly string[] }> = {
+export const CAMPO_INFO: Record<CampoSalvarComo, { label: string; grupo: Grupo; tipos: readonly string[] }> = {
   idade: { label: "Idade", grupo: "perfil", tipos: ["texto_curto"] },
   razao_social: { label: "Razão social", grupo: "perfil", tipos: ["texto_curto"] },
   cidade: { label: "Cidade", grupo: "perfil", tipos: ["texto_curto", "multipla_escolha"] },
@@ -33,6 +49,14 @@ export const CAMPO_INFO: Record<CampoQualificacao, { label: string; grupo: Grupo
   conhecimento_previo: { label: "Já sabia do processo?", grupo: "qualificacao", tipos: ["multipla_escolha"] },
   interesse_analise: { label: "Quer a análise?", grupo: "qualificacao", tipos: ["multipla_escolha"] },
   melhor_horario: { label: "Melhor horário", grupo: "qualificacao", tipos: ["multipla_escolha"] },
+  tipo_divida: { label: "Tipo de dívida", grupo: "diagnostico", tipos: ["multipla_escolha"] },
+  valor_divida: { label: "Valor aproximado", grupo: "diagnostico", tipos: ["multipla_escolha"] },
+  regime_tributario: { label: "Regime tributário", grupo: "diagnostico", tipos: ["multipla_escolha"] },
+  situacao_divida: { label: "Situação atual", grupo: "diagnostico", tipos: ["multipla_escolha"] },
+  maior_problema: { label: "Maior problema", grupo: "diagnostico", tipos: ["multipla_escolha"] },
+  resultado_buscado: { label: "Resultado buscado", grupo: "diagnostico", tipos: ["multipla_escolha"] },
+  decisor_financeiro: { label: "Quem decide", grupo: "diagnostico", tipos: ["multipla_escolha"] },
+  prazo_resolucao: { label: "Quando pretende resolver", grupo: "diagnostico", tipos: ["multipla_escolha"] },
 };
 
 export type StatusQualificacao = "pendente" | "qualificado" | "indicacao_terceiro" | "sem_interesse";
@@ -44,21 +68,61 @@ export const STATUS_QUALIFICACAO_INFO: Record<StatusQualificacao, { label: strin
   sem_interesse: { label: "Sem interesse", estilo: "bg-slate-100 text-slate-700 ring-slate-500/25", descricao: "Disse que não tem interesse." },
   pendente: { label: "Pendente", estilo: "bg-amber-50 text-amber-900 ring-amber-600/25", descricao: "Ainda sem resposta suficiente." },
 };
+/** v19: no diagnóstico tributário o status vem de "quem decide" e "quando pretende resolver". */
+export const STATUS_DIAGNOSTICO_DESCRICAO: Record<StatusQualificacao, string> = {
+  qualificado: "Decide sobre a dívida (sozinho, com sócios ou com o contador) e pretende resolver.",
+  indicacao_terceiro: "Não é quem decide sobre a dívida da empresa.",
+  sem_interesse: "Disse que não tem interesse.",
+  pendente: "Está apenas pesquisando.",
+};
 export function statusQualificacao(v: unknown): StatusQualificacao {
   return typeof v === "string" && v in STATUS_QUALIFICACAO_INFO ? (v as StatusQualificacao) : "pendente";
 }
 
-const CODIGOS: Partial<Record<CampoQualificacao, Record<string, string>>> = {
+/**
+ * Código gravado -> texto legível. Os do diagnóstico (v19) são iguais aos de crm_diagnostico_rotulo
+ * no banco (o check_integration confere).
+ */
+export const CODIGOS: Partial<Record<CampoSalvarComo, Record<string, string>>> = {
   eh_responsavel: { sim: "Sim", nao: "Não (indicou outra pessoa)", sem_interesse: "Não tem interesse" },
   conhecimento_previo: { ja_sabia: "Sim, já sabia", nao_sabia: "Não sabia", falar_especialista: "Quer falar com especialista" },
   interesse_analise: { sim: "Sim", agora_nao: "Agora não" },
   melhor_horario: { manha: "Manhã", tarde: "Tarde", agora: "Agora" },
+  tipo_divida: {
+    federal: "Impostos federais — Receita Federal ou PGFN", estadual: "ICMS ou outros impostos estaduais",
+    municipal: "Impostos municipais", diversas: "Dívidas tributárias de diferentes naturezas", nao_sabe: "Não sabe informar",
+  },
+  valor_divida: {
+    ate_50k: "Até R$ 50 mil", de_50k_100k: "De R$ 50 mil a R$ 100 mil", de_100k_300k: "De R$ 100 mil a R$ 300 mil",
+    de_300k_500k: "De R$ 300 mil a R$ 500 mil", de_500k_1m: "De R$ 500 mil a R$ 1 milhão", acima_1m: "Acima de R$ 1 milhão",
+  },
+  regime_tributario: { simples: "Simples Nacional", presumido: "Lucro Presumido", real: "Lucro Real", nao_sabe: "Não sabe informar" },
+  situacao_divida: {
+    atrasados: "Impostos atrasados", divida_ativa: "Inscrita em dívida ativa", parcelamento_alto: "Parcelamento com prestações elevadas",
+    execucao_fiscal: "Execução fiscal ou citação judicial", bloqueio_penhora: "Contas bloqueadas ou bens penhorados",
+  },
+  maior_problema: {
+    fluxo_caixa: "Comprometimento do fluxo de caixa", juros_multas: "Dívida crescendo com juros e multas",
+    risco_bloqueio: "Risco de bloqueio de contas e bens", certidao: "Dificuldade para emitir certidão negativa",
+    exclusao_simples: "Risco de exclusão do Simples Nacional",
+  },
+  resultado_buscado: {
+    reduzir_divida: "Reduzir o valor total da dívida", reduzir_parcelas: "Diminuir o valor das parcelas",
+    regularizar: "Regularizar a situação fiscal da empresa",
+    proteger_patrimonio: "Proteger o patrimônio dentro das alternativas legais disponíveis",
+    regularidade_licitacao: "Obter regularidade fiscal para licitações ou crédito",
+  },
+  decisor_financeiro: {
+    proprietario: "É o proprietário e responsável pela decisão", socios: "Decide em conjunto com os sócios",
+    contador: "Precisa consultar o contador ou responsável financeiro", nao_responsavel: "Não é responsável pela decisão",
+  },
+  prazo_resolucao: { imediato: "Imediatamente", em_30_dias: "Nos próximos 30 dias", em_90_dias: "Nos próximos 90 dias", pesquisando: "Está apenas pesquisando" },
 };
 
 /** Linhas legíveis da qualificação gravada (só campos conhecidos, na ordem da lista). */
-export function linhasQualificacao(q: Record<string, unknown> | null | undefined, grupo?: Grupo): { campo: CampoQualificacao; rotulo: string; valor: string }[] {
+export function linhasQualificacao(q: Record<string, unknown> | null | undefined, grupo?: Grupo): { campo: CampoSalvarComo; rotulo: string; valor: string }[] {
   if (!q || typeof q !== "object") return [];
-  return CAMPOS_QUALIFICACAO.filter((c) => (!grupo || CAMPO_INFO[c].grupo === grupo) && (typeof q[c] === "string" || typeof q[c] === "number"))
+  return CAMPOS_SALVAR_COMO.filter((c) => (!grupo || CAMPO_INFO[c].grupo === grupo) && (typeof q[c] === "string" || typeof q[c] === "number"))
     .map((c) => {
       const bruto = String(q[c]);
       let valor = CODIGOS[c]?.[bruto] ?? bruto;
@@ -72,12 +136,31 @@ export function linhasQualificacao(q: Record<string, unknown> | null | undefined
     .filter((l) => l.valor.trim() !== "");
 }
 
+export type PrioridadeDiagnostico = "alta" | "media" | "baixa";
+export const PRIORIDADE_DIAGNOSTICO_INFO: Record<PrioridadeDiagnostico, { label: string; estilo: string }> = {
+  alta: { label: "Alta prioridade", estilo: "bg-red-50 text-red-800 ring-red-600/25" },
+  media: { label: "Média prioridade", estilo: "bg-amber-50 text-amber-900 ring-amber-600/25" },
+  baixa: { label: "Baixa prioridade", estilo: "bg-slate-100 text-slate-700 ring-slate-500/25" },
+};
+
+/**
+ * Selo da classificação automática (v19), exatamente como o banco gravou em qualificacao_dados
+ * (crm_diagnostico_classificar). Sem diagnóstico: null.
+ */
+export function classificacaoDiagnostico(q: Record<string, unknown> | null | undefined): { texto: string; prioridade: PrioridadeDiagnostico } | null {
+  if (!q || typeof q !== "object") return null;
+  const texto = typeof q.classificacao_diagnostico === "string" ? q.classificacao_diagnostico.trim() : "";
+  const p = q.prioridade_diagnostico;
+  if (!texto || (p !== "alta" && p !== "media" && p !== "baixa")) return null;
+  return { texto, prioridade: p };
+}
+
 /** Erro do "Salvar como" no editor (o banco confere de novo: perguntas_campo_valido + índice único). */
 export function validarCampos(perguntas: Pick<PerguntaEdicao, "tipo" | "campo">[]): string | null {
   const usados = new Set<string>();
   for (const [i, p] of perguntas.entries()) {
     if (!p.campo) continue;
-    if (!isCampoQualificacao(p.campo)) return `Pergunta ${i + 1}: campo de qualificação inválido.`;
+    if (!isCampoSalvarComo(p.campo)) return `Pergunta ${i + 1}: campo de qualificação inválido.`;
     if (p.tipo === "nome" || p.tipo === "telefone") return `Pergunta ${i + 1}: nome e telefone já são salvos; não use "Salvar como".`;
     if (usados.has(p.campo)) return `Pergunta ${i + 1}: "${CAMPO_INFO[p.campo].label}" já está em outra pergunta.`;
     usados.add(p.campo);
@@ -151,6 +234,64 @@ export function presetExecucaoFiscal(chave: () => string): Pick<FormularioEdicao
         ["Sim, já sabia", "Não sabia", "Falar com especialista"]),
       p("Quer uma análise inicial do processo, sem compromisso?", "multipla_escolha", "interesse_analise", true, ["Sim, quero", "Agora não"]),
       p("Qual o melhor horário para o contato?", "multipla_escolha", "melhor_horario", false, ["Manhã", "Tarde", "Agora"]),
+    ],
+    regras: [],
+  };
+}
+
+/**
+ * v19: as 8 perguntas oficiais do "Diagnóstico de Dívidas Tributárias", na ordem do escritório. Os
+ * textos são iguais aos do formulário /f/diagnostico-divida-tributaria criado pela migração v19
+ * (o check_integration confere). As opções viram códigos no banco (crm_diagnostico_codigo).
+ */
+export const DIAGNOSTICO_TRIBUTARIO: readonly { campo: (typeof CAMPOS_DIAGNOSTICO)[number]; texto: string; opcoes: readonly string[] }[] = [
+  { campo: "tipo_divida", texto: "Qual é o tipo de dívida da sua empresa?", opcoes: [
+    "Impostos federais — Receita Federal ou PGFN.", "ICMS ou outros impostos estaduais.", "Impostos municipais.",
+    "Dívidas tributárias de diferentes naturezas.", "Não sei informar."] },
+  { campo: "valor_divida", texto: "Qual é o valor aproximado da dívida tributária?", opcoes: [
+    "Até R$ 50 mil.", "De R$ 50 mil a R$ 100 mil.", "De R$ 100 mil a R$ 300 mil.", "De R$ 300 mil a R$ 500 mil.",
+    "De R$ 500 mil a R$ 1 milhão.", "Acima de R$ 1 milhão."] },
+  { campo: "regime_tributario", texto: "Qual é o regime tributário da empresa?", opcoes: [
+    "Simples Nacional.", "Lucro Presumido.", "Lucro Real.", "Não sei informar."] },
+  { campo: "situacao_divida", texto: "Qual é a situação atual da dívida?", opcoes: [
+    "Impostos atrasados.", "Inscrita em dívida ativa.", "Parcelamento com prestações elevadas.",
+    "Execução fiscal ou citação judicial.", "Contas bloqueadas ou bens penhorados."] },
+  { campo: "maior_problema", texto: "Qual é o maior problema causado por essa dívida?", opcoes: [
+    "Comprometimento do fluxo de caixa.", "Dívida crescendo com juros e multas.", "Risco de bloqueio de contas e bens.",
+    "Dificuldade para emitir certidão negativa.", "Risco de exclusão do Simples Nacional."] },
+  { campo: "resultado_buscado", texto: "Qual resultado você busca?", opcoes: [
+    "Reduzir o valor total da dívida.", "Diminuir o valor das parcelas.", "Regularizar a situação fiscal da empresa.",
+    "Proteger o patrimônio dentro das alternativas legais disponíveis.", "Obter regularidade fiscal para licitações ou crédito."] },
+  { campo: "decisor_financeiro", texto: "Quem toma as decisões financeiras da empresa?", opcoes: [
+    "Eu sou o proprietário e responsável pela decisão.", "Decido em conjunto com meus sócios.",
+    "Preciso consultar o contador ou responsável financeiro.", "Não sou responsável pela decisão."] },
+  { campo: "prazo_resolucao", texto: "Quando pretende resolver essa situação?", opcoes: [
+    "Imediatamente.", "Nos próximos 30 dias.", "Nos próximos 90 dias.", "Estou apenas pesquisando."] },
+];
+
+/**
+ * Preset "Diagnóstico de Dívidas Tributárias (8 perguntas)": as 8 perguntas obrigatórias, cada uma
+ * salva no seu campo, e nome + WhatsApp no fim. Nenhuma opção desqualifica: todo lead vira ficha e o
+ * banco classifica (status, prioridade e selo). Endereço próprio para não colidir com o formulário
+ * oficial (/f/diagnostico-divida-tributaria). Texto sóbrio (OAB): sem promessa de resultado.
+ */
+export function presetDiagnosticoTributario(chave: () => string): Pick<FormularioEdicao,
+  "titulo" | "slug" | "subtitulo" | "area_juridica" | "status" | "pontuacao_minima" | "mensagem_sucesso" | "perguntas" | "regras"> {
+  return {
+    titulo: "Sua empresa possui dívidas tributárias?",
+    slug: "diagnostico-tributario-campanha",
+    subtitulo: "Identifique possíveis alternativas jurídicas para regularizar os débitos tributários da sua empresa, avaliar descontos e condições de pagamento.",
+    area_juridica: "tributario",
+    status: "rascunho",
+    pontuacao_minima: 0,
+    mensagem_sucesso: "Obrigado! Um advogado da área tributária vai analisar suas respostas e continuar pelo WhatsApp.",
+    perguntas: [
+      ...DIAGNOSTICO_TRIBUTARIO.map((d): PerguntaEdicao => ({
+        chave: chave(), texto_pergunta: d.texto, tipo: "multipla_escolha", obrigatoria: true, campo: d.campo,
+        opcoes: d.opcoes.map((rotulo) => ({ rotulo, pontos: 0, desqualifica: false })),
+      })),
+      { chave: chave(), texto_pergunta: "Qual é o seu nome?", tipo: "nome", obrigatoria: true, opcoes: [], campo: null },
+      { chave: chave(), texto_pergunta: "Qual é o seu WhatsApp?", tipo: "telefone", obrigatoria: true, opcoes: [], campo: null },
     ],
     regras: [],
   };

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fichaLead from "./ficha-lead.ts";
-import { CAMPOS_QUALIFICACAO, validarQualificacao } from "./ficha-lead.ts";
+import { CAMPOS_DIAGNOSTICO, CAMPOS_QUALIFICACAO, validarQualificacao } from "./ficha-lead.ts";
 import { validarPedidoFormulario } from "./formularios.ts";
 
 const SESSAO = "sessao_ficticia_0123456789abcdefghijk";
@@ -33,5 +33,17 @@ test("Pedido de envio (v18): qualificação em objeto ou em campos soltos; o obj
 });
 
 test("Ficha só no CRM: o módulo não monta mais aviso de WhatsApp para o advogado", () => {
-  assert.deepEqual(Object.keys(fichaLead).sort(), ["CAMPOS_PERFIL", "CAMPOS_QUALIFICACAO", "validarQualificacao"]);
+  assert.deepEqual(Object.keys(fichaLead).sort(), ["CAMPOS_DIAGNOSTICO", "CAMPOS_PERFIL", "CAMPOS_QUALIFICACAO", "validarQualificacao"]);
+});
+
+test("Diagnóstico tributário (v19): os 8 campos e a classificação não entram pelo link nem pelo corpo (prioridade não se forja)", () => {
+  assert.equal(CAMPOS_DIAGNOSTICO.length, 8);
+  assert.ok(CAMPOS_DIAGNOSTICO.every((k) => !(CAMPOS_QUALIFICACAO as readonly string[]).includes(k)), "listas separadas");
+  for (const k of [...CAMPOS_DIAGNOSTICO, "prioridade_diagnostico", "classificacao_diagnostico"]) {
+    const q = validarQualificacao({ [k]: "alta" });
+    assert.ok(q !== null && "erro" in q, `qualificacao.${k}`);
+    assert.ok("erro" in validarPedidoFormulario({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" }, [k]: "alta" }), `corpo.${k}`);
+  }
+  const ok = validarPedidoFormulario({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Contas bloqueadas ou bens penhorados." } });
+  assert.ok(!("erro" in ok) && ok.acao === "enviar" && ok.qualificacao === null, "as respostas do diagnóstico seguem em 'respostas'");
 });

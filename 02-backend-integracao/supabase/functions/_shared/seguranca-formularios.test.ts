@@ -177,6 +177,23 @@ test("formulário (v18): ficha fica só no CRM; nada vai ao WhatsApp do advogado
   }
 });
 
+test("formulário (v19): diagnóstico tributário vai só em 'respostas'; prioridade/classificação forjadas = 400 sem banco", async () => {
+  const corpoRpc = () => JSON.parse(String(saidas.find((s) => s.url.endsWith("/rpc/crm_form_enviar"))!.init.body));
+  rotas = [rpc("crm_form_enviar", json(200, { ok: true, status: "desqualificado", repetido: false, redirecionar: false, mensagem: "x", capi: null, sheets_url: null }))];
+  saidas.length = 0;
+  const respostas = { [PERG]: "Contas bloqueadas ou bens penhorados." };
+  assert.equal((await post({ acao: "enviar", sessao: SESSAO, respostas }, { "cf-connecting-ip": "198.51.100.100" })).status, 200);
+  assert.deepEqual(corpoRpc().p_respostas, respostas, "a resposta chega ao banco como veio; quem classifica é o banco");
+  assert.ok(!("p_qualificacao" in corpoRpc()));
+  for (const [i, ruim] of [{ qualificacao: { situacao_divida: "bloqueio_penhora" } }, { prioridade_diagnostico: "alta" },
+    { qualificacao: { classificacao_diagnostico: "Alta Prioridade" } }, { prazo_resolucao: "imediato" }].entries()) {
+    saidas.length = 0;
+    const r = await post({ acao: "enviar", sessao: SESSAO, respostas, ...ruim }, { "cf-connecting-ip": `198.51.100.${101 + i}` });
+    assert.equal(r.status, 400, JSON.stringify(ruim));
+    assert.equal(saidas.length, 0, "pedido forjado nem chega ao banco");
+  }
+});
+
 test("formulário: planilha fora do Apps Script nunca é chamada (anti-SSRF), mesmo se vier do banco", async () => {
   rotas = [
     rpc("crm_form_enviar", json(200, { ...ENVIO_QUALIFICADO, capi: null, sheets_url: "http://169.254.169.254/latest/meta-data" })),
