@@ -337,7 +337,7 @@ if shutil.which('node'):
                  str(FN/'_shared/formularios.test.ts'),str(FN/'_shared/seguranca-formularios.test.ts'),str(CLI/'tests/formularios-disponibilidade.test.mjs'),
                  # v16: regras da tela de leads por advogado.
                  str(CLI/'tests/leads-advogados.test.mjs'),
-                 # v18: qualificação estruturada, aviso do lead ao advogado e regras da jornada no CRM.
+                 # v18: qualificação estruturada (ficha só no CRM, sem aviso no WhatsApp) e regras da jornada no CRM.
                  str(FN/'_shared/ficha-lead.test.ts'),str(CLI/'tests/qualificacao.test.mjs')]
     r=subprocess.run(['node','--test',*testes_node],capture_output=True,text=True,encoding='utf-8',timeout=300)
     assert r.returncode==0, 'testes das Edge Functions/CSV falharam:\n'+r.stdout[-2000:]+r.stderr[-1000:]
@@ -559,11 +559,14 @@ assert not re.search(r'R\$|%|garant|com certeza', tpl18, re.I), 'roteiro de qual
 env18=v18_codigo.split('FUNCTION public.crm_form_enviar(p_sessao text, p_respostas jsonb, p_advogado_slug text, p_qualificacao jsonb)')[1].split('$$;')[0]
 assert "'notificar', CASE WHEN v_whats IS NOT NULL" in env18 and 'resumo' not in env18.split("'notificar'")[1], 'aviso ao advogado sem o relato'
 assert "a.cargo IN ('advogado', 'socio')" in env18, 'v18 mantém o link ?adv só de advogado ou sócio'
-# Edge: qualificação em lista fechada; aviso pelo buscarAds (allowlist, redirect error), sem relato.
+# Edge: qualificação em lista fechada. A ficha fica só no CRM: nenhum aviso ao WhatsApp do advogado.
 fl18=(FN/'_shared/ficha-lead.ts').read_text(encoding='utf-8')
 assert 'resumo_fatos' not in fl18 and 'export const CAMPOS_QUALIFICACAO' in fl18
+assert not re.search(r'corpoAvisoLead|montarMensagemLead|messaging_product', fl18), 'ficha-lead.ts não monta mensagem de WhatsApp'
 sfc18=(FN/'submeter-formulario-campanha/index.ts').read_text(encoding='utf-8')
-assert 'buscarAds(`https://graph.facebook.com/${versao}/${numero}/messages`' in sfc18 and 'WHATSAPP.test(a.whatsapp' in sfc18
+for proibido18 in ('/messages`', 'avisarAdvogado', 'r.notificar', 'CRM_URL', 'WHATSAPP_TEMPLATE_FICHA_LEAD', 'WHATSAPP_TEMPLATE_IDIOMA',
+                   'WHATSAPP_PHONE_NUMBER_ID', 'META_ACCESS_TOKEN', 'ficha-lead.ts'):
+    assert proibido18 not in sfc18, f'submeter-formulario-campanha não envia a ficha ao WhatsApp do advogado ({proibido18})'
 assert 'if (p.qualificacao) args.p_qualificacao = p.qualificacao' in sfc18, 'sem qualificação, mesma chamada da v16'
 campos_sql=re.findall(r"'([a-z_]+)'", v18_codigo.split('CONSTRAINT perguntas_campo_valido')[1].split(';')[0])
 campos_sql=[c for c in campos_sql if c not in ('nome', 'telefone')]

@@ -111,7 +111,7 @@ export function buscaSemQualificacao(busca: string): string {
 }
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** ?ficha=<uuid> (link do aviso no WhatsApp): abre a jornada do lead. */
+/** ?ficha=<uuid> (link direto, dentro do CRM): abre a jornada do lead. */
 export function fichaDaUrl(busca: string): string | null {
   const v = new URLSearchParams(busca).get("ficha");
   return v && UUID.test(v) ? v : null;

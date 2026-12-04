@@ -14,9 +14,8 @@
  *
  * Qualificação (v18): "qualificacao" { idade, razao_social, cidade, eh_responsavel, numero_processo, ... }
  *   (ou os mesmos campos soltos no corpo) vai para crm_form_enviar(p_qualificacao), que normaliza e grava
- *   idade, status, horário e o bloco legível no resumo. Ficha nova com responsável: resumo do lead no
- *   WhatsApp do advogado (Cloud API; template WHATSAPP_TEMPLATE_FICHA_LEAD com 6 variáveis, senão texto).
- *   Sem o relato do caso. Falha no aviso não muda a resposta ao lead.
+ *   idade, status, horário e o bloco legível no resumo. A ficha, a qualificação e a jornada ficam só
+ *   no CRM: esta função não envia nada ao WhatsApp do advogado (o campo "notificar" do banco é ignorado).
  *
  * Público: supabase functions deploy submeter-formulario-campanha --no-verify-jwt
  * Proteções: CORS/Origin só do CRM (CRM_ORIGENS), corpo de até 32 KB, limite por IP e por ação
@@ -25,14 +24,11 @@
  * CAPI e planilha: allowlist de host, prazo inteiro, sem log, sem resposta da plataforma ao cliente.
  * Secrets: CRM_ORIGENS, WHATSAPP_ESCRITORIO (número padrão), META_CAPI_ACCESS_TOKEN (opcional,
  * reserva quando o token não foi gravado pelo CRM) e META_GRAPH_VERSION (opcional).
- * Aviso ao advogado (v18, opcionais): META_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID (os mesmos do aviso de
- * reunião), WHATSAPP_TEMPLATE_FICHA_LEAD, WHATSAPP_TEMPLATE_IDIOMA e CRM_URL (link https do CRM).
  */
 import { bloqueado, ipDe, registrarFalha } from "../_shared/limite-falhas.ts";
 import { corpoGrandeDemais, lerCorpoLimitado } from "../_shared/rede-segura.ts";
 import { enviarPlanilha, linhaPlanilha, linkWhatsapp, montarEventoLeadSite, slugAdvogadoValido, urlDaPagina, validarPedidoFormulario } from "../_shared/formularios.ts";
 import { VERSAO_GRAPH, buscarAds } from "../disparar-conversao-ads/ads.ts";
-import { type AvisoLead, WHATSAPP, corpoAvisoLead, linkCrm } from "../_shared/ficha-lead.ts";
 
 const MAX_PEDIDO = 32_768;
 const LIMITES: Record<string, number> = { carregar: 60, visita: 20, progresso: 120, enviar: 10 };
@@ -129,23 +125,6 @@ interface ResultadoEnvio {
   utm?: Record<string, string | null>;
   telefone?: string | null;
   status_qualificacao?: string | null;
-  notificar?: AvisoLead | null;
-}
-
-/** Resumo do lead no WhatsApp do advogado responsável (v18). Sem credencial ou número: não envia. */
-async function avisarAdvogado(req: Request, r: ResultadoEnvio): Promise<void> {
-  const a = r.notificar;
-  const token = env("META_ACCESS_TOKEN");
-  const numero = env("WHATSAPP_PHONE_NUMBER_ID");
-  const versao = env("META_GRAPH_VERSION") || "v23.0";
-  if (!a || !WHATSAPP.test(a.whatsapp ?? "") || !token || !/^[0-9]{5,25}$/.test(numero) || !VERSAO_GRAPH.test(versao)) return;
-  const crm = linkCrm(env("CRM_URL").replace(/\/$/, "") || req.headers.get("origin"), a.ficha_id);
-  const corpo = corpoAvisoLead(a, { nome: r.nome ?? null, telefone: r.telefone ?? null }, crm,
-    env("WHATSAPP_TEMPLATE_FICHA_LEAD") || null, env("WHATSAPP_TEMPLATE_IDIOMA") || "pt_BR");
-  const resp = await buscarAds(`https://graph.facebook.com/${versao}/${numero}/messages`, {
-    method: "POST", headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(corpo),
-  }, 8_000);
-  await resp.body?.cancel().catch(() => {});
 }
 
 /** CAPI e planilha depois de gravar: falha aqui não muda a resposta ao lead (o lead já está salvo). */
@@ -168,7 +147,6 @@ async function integracoes(req: Request, r: ResultadoEnvio, fbp: string | null):
     })());
   }
   if (r.sheets_url) tarefas.push(enviarPlanilha(r.sheets_url, linhaPlanilha(r), 8_000));
-  if (r.notificar) tarefas.push(avisarAdvogado(req, r));
   await Promise.allSettled(tarefas);
 }
 

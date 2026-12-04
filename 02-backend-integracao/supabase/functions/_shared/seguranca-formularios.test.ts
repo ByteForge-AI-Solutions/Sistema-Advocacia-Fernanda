@@ -158,40 +158,22 @@ test("formulário (v18): qualificação vai ao banco como p_qualificacao; campo 
   }
 });
 
-test("formulário (v18): ficha nova com responsável → resumo no WhatsApp do advogado; sem relato; resposta ao lead não muda", async () => {
+test("formulário (v18): ficha fica só no CRM; nada vai ao WhatsApp do advogado, mesmo se o banco devolver 'notificar'", async () => {
   const notificar = {
     ficha_id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b", whatsapp: "5566991110000", area: "tributario", formulario: "Diagnóstico de dívida",
-    qualificacao: { idade: 45, razao_social: "Empresa Teste Ltda", eh_responsavel: "sim", melhor_horario: "manha", numero_processo: "0001234-56.2023.4.03.6100" },
+    qualificacao: { idade: 45, razao_social: "Empresa Teste Ltda", eh_responsavel: "sim", melhor_horario: "manha" },
     status_qualificacao: "qualificado", canal: "meta_ads", campanha: "camp-x", fonte: "facebook",
   };
-  rotas = [
-    rpc("crm_form_enviar", json(200, { ...ENVIO_QUALIFICADO, capi: null, sheets_url: null, status_qualificacao: "qualificado", notificar })),
-    (u) => (u.startsWith("https://graph.facebook.com/") ? json(200, { messages: [{ id: "wamid.x" }] }) : undefined),
-  ];
-  saidas.length = 0;
-  const r = await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria Lead" } }, { "cf-connecting-ip": "198.51.100.85" });
-  assert.equal(r.status, 200);
-  const texto = await r.text();
-  assert.ok(!texto.includes("5566991110000") && !texto.includes(notificar.ficha_id), "WhatsApp do advogado e id da ficha não voltam ao navegador");
-  const zap = saidas.find((s) => s.url.startsWith("https://graph.facebook.com/"))!;
-  assert.equal(zap.url, "https://graph.facebook.com/v23.0/123456789012345/messages");
-  assert.equal(zap.init.redirect, "error");
-  assert.equal((zap.init.headers as Record<string, string>).Authorization, "Bearer token-whatsapp-ficticio");
-  const corpo = JSON.parse(String(zap.init.body));
-  assert.equal(corpo.to, "5566991110000");
-  for (const trecho of ["Maria Lead", "https://wa.me/5566998765432", "45 anos", "Empresa Teste Ltda", "Qualificado", "melhor horário: manhã",
-    "Meta Ads", "campanha camp-x", `https://crm.exemplo.com.br/painel/leads?ficha=${notificar.ficha_id}`]) {
-    assert.ok(corpo.text.body.includes(trecho), trecho);
-  }
-  assert.ok(!/Relato|resumo/i.test(corpo.text.body), "relato do caso não vai para o WhatsApp");
-  assert.deepEqual([...new Set(saidas.map((s) => new URL(s.url).hostname))].sort(), ["graph.facebook.com", "projeto-teste.supabase.co"]);
-
-  // Número fora do formato, ou sem notificar (ficha sem responsável / reaproveitada): nenhum envio.
-  for (const [i, n] of [{ ...notificar, whatsapp: "123" }, null].entries()) {
-    rotas = [rpc("crm_form_enviar", json(200, { ...ENVIO_QUALIFICADO, capi: null, sheets_url: null, notificar: n }))];
+  for (const [i, n] of [notificar, null].entries()) {
+    rotas = [rpc("crm_form_enviar", json(200, { ...ENVIO_QUALIFICADO, capi: null, sheets_url: null, status_qualificacao: "qualificado", notificar: n }))];
     saidas.length = 0;
-    assert.equal((await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" } }, { "cf-connecting-ip": `198.51.100.${86 + i}` })).status, 200);
-    assert.deepEqual(saidas.map((s) => new URL(s.url).hostname), ["projeto-teste.supabase.co"]);
+    const r = await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria Lead" } }, { "cf-connecting-ip": `198.51.100.${85 + i}` });
+    assert.equal(r.status, 200);
+    const j = (await r.json()) as { status: string; whatsappUrl: string; eventId: string };
+    assert.equal(j.status, "qualificado");
+    assert.equal(j.whatsappUrl, `https://wa.me/5566999990000?text=${encodeURIComponent("Olá! Sou Maria. [Ref: AB12CD]")}`, "link do lead para o escritório continua");
+    assert.ok(!JSON.stringify(j).includes("5566991110000") && !JSON.stringify(j).includes(notificar.ficha_id), "WhatsApp do advogado e id da ficha não voltam ao navegador");
+    assert.deepEqual(saidas.map((s) => new URL(s.url).hostname), ["projeto-teste.supabase.co"], "só o banco: nenhuma chamada à Cloud API");
   }
 });
 

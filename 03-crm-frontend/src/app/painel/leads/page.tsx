@@ -28,7 +28,7 @@ const fmtPct = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const fmtData = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 const rotuloCanal = (c: string) => (isCanal(c) ? CANAL_INFO[c].label : c);
 
-// ?ficha=<uuid> (link do aviso no WhatsApp): lido sem useSearchParams (sem Suspense) e sem divergir na hidratação.
+// ?ficha=<uuid> (link direto, dentro do CRM): lido sem useSearchParams (sem Suspense) e sem divergir na hidratação.
 const semInscricao = () => () => {};
 const fichaNaUrl = () => fichaDaUrl(window.location.search);
 const fichaNoServidor = () => null;
