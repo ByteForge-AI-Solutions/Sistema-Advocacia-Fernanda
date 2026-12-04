@@ -52,6 +52,9 @@ export function FormularioVisual({
     if (atual.tipo === "nome" && (v.length < 2 || v.length > 120)) return "Informe seu nome.";
     if (atual.tipo === "telefone" && !telefoneValido(v)) return "Informe um celular com DDD (ex.: 66 99999-0000).";
     if (atual.tipo === "texto_curto" && v.length > 200) return "Use até 200 caracteres.";
+    // v18: "Salvar como" idade / telefone de terceiro (o banco confere de novo).
+    if (atual.campo === "idade" && (!/^\d{1,3}$/.test(v) || Number(v) < 14 || Number(v) > 120)) return "Informe a idade em números (ex.: 42).";
+    if (atual.campo === "telefone_responsavel_terceiro" && !/^(55)?[1-9][0-9]9?[0-9]{8}$/.test(v.replace(/\D/g, ""))) return "Informe o telefone com DDD.";
     if (atual.tipo === "texto_longo" && v.length > 3000) return "Use até 3.000 caracteres.";
     return null;
   }
@@ -143,9 +146,10 @@ export function FormularioVisual({
                 onChange={(e) => setRespostas((r) => ({ ...r, [atual.id]: e.target.value }))} />
             ) : (
               <input id={`p-${atual.id}`} value={valor} className={campo} autoFocus={!previa}
-                type={atual.tipo === "telefone" ? "tel" : "text"} inputMode={atual.tipo === "telefone" ? "tel" : "text"}
-                autoComplete={atual.tipo === "nome" ? "name" : atual.tipo === "telefone" ? "tel" : "off"}
-                maxLength={atual.tipo === "texto_curto" ? 200 : 120}
+                type={atual.tipo === "telefone" || atual.campo === "telefone_responsavel_terceiro" ? "tel" : "text"}
+                inputMode={atual.campo === "idade" ? "numeric" : atual.tipo === "telefone" || atual.campo === "telefone_responsavel_terceiro" ? "tel" : "text"}
+                autoComplete={atual.tipo === "nome" ? "name" : atual.tipo === "telefone" ? "tel" : atual.campo === "razao_social" ? "organization" : "off"}
+                maxLength={atual.campo === "idade" ? 3 : atual.tipo === "texto_curto" ? 200 : 120}
                 onChange={(e) => setRespostas((r) => ({ ...r, [atual.id]: e.target.value }))} />
             )}
           </div>

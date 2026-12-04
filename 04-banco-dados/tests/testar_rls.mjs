@@ -383,7 +383,9 @@ const comoServico = (sql, params = []) => db.transaction(async (tx) => {
 const LIBERADAS_MKT = new Set(["advogados", "dfu_feriados", "crm_atribuicao_leads", "crm_conversoes_ads",
   "crm_integracoes_ads", "crm_marketing_auditoria",
   // v14: o construtor de formulários é do marketing (respostas ficam de fora: só sócio).
-  "crm_formularios", "crm_formulario_perguntas", "crm_formulario_regras_qualificacao"]);
+  "crm_formularios", "crm_formulario_perguntas", "crm_formulario_regras_qualificacao",
+  // v18: jornada dos leads (sem relato nem CPF; seção 8k confere as colunas) e roteiros de qualificação.
+  "vw_rastreamento_ponta_a_ponta", "vw_marketing_leads_advogados", "vw_resumo_marketing_advogados", "crm_templates_qualificacao"]);
 const objetosPublic = (await db.query(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v')`)).rows.map((r) => r.relname);
 const vazou = [];
@@ -825,8 +827,11 @@ ok(vSocia.some((r) => r.ficha_id === l1.rows[0]?.id) && vSocia.some((r) => r.fic
   "Sócia vê os leads de todo o escritório, sem os de teste");
 const vDev = await verLeads("dev");
 ok(vDev.length > 0 && vDev.every((r) => r.advogado_id === adv.dev), "Desenvolvedor vê só os próprios leads de teste (LGPD)");
-ok((await verLeads("mkt")).length === 0 && (await como("mkt", "SELECT * FROM vw_resumo_marketing_advogados")).rows.length === 0,
-  "Marketing não lê as views de leads (nome e telefone)");
+// v18: o marketing audita a jornada dos leads reais (antes da v18 não via nada); os de teste ficam fora.
+const vMkt = await verLeads("mkt");
+ok(vMkt.some((r) => r.ficha_id === l1.rows[0]?.id) && vMkt.some((r) => r.ficha_id === l2.rows[0]?.id) && !vMkt.some((r) => r.ficha_id === l3.rows[0]?.id)
+  && (await como("mkt", "SELECT * FROM vw_resumo_marketing_advogados")).rows.length > 0,
+  "Marketing lê as views de leads da equipe real (v18), sem os de teste do desenvolvedor");
 ok(/permission denied/i.test((await como("anon", "SELECT * FROM vw_marketing_leads_advogados")).erro ?? ""), "anon não lê as views");
 const resumo = Object.fromEntries((await como("fernanda", "SELECT * FROM vw_resumo_marketing_advogados")).rows.map((r) => [r.advogado_id, r]));
 const totalCaio = (await db.query("SELECT count(*)::int AS n FROM fichas_clientes WHERE advogado_id = $1", [adv.caio])).rows[0].n;
@@ -968,6 +973,142 @@ ok(/Sem permissão/i.test((await como("mkt", "SELECT crm_ficha_criar_manual('Cli
 ok(/permission denied/i.test((await como("caio", "INSERT INTO fichas_clientes (nome_cliente, telefone, area_identificada, resumo_fatos, advogado_id, proxima_acao, proxima_acao_em) VALUES ('x', '', 'civil', 'x', $1, 'y', now())", [adv.caio])).erro ?? ""),
   "INSERT direto em fichas_clientes continua sem privilégio (só a RPC cadastra)");
 
+console.log("\n8k. Rastreamento ponta a ponta e qualificação (v18): marketing audita a jornada, sem relato nem CPF");
+// A seção 8i reaplicou a v16 (views antigas): reaplicar a v18 aqui confere que ela é reaplicável e restaura.
+const reaplicarV18 = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261204_v18_rastreamento_ponta_a_ponta.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+ok(reaplicarV18 === null, `v18 é reaplicável (inclusive depois de reaplicar a v16)${reaplicarV18 ? " — " + reaplicarV18 : ""}`);
+
+// Normalização: só chaves conhecidas, rótulos viram códigos, CNJ formatado, CPF/CNPJ mascarado.
+const normalizar = async (o) => (await db.query("SELECT crm_qualificacao_normalizar($1::jsonb) AS q, crm_qualificacao_status(crm_qualificacao_normalizar($1::jsonb)) AS s",
+  [JSON.stringify(o)])).rows[0];
+const n1 = (await normalizar({ eh_responsavel: "Sou o responsável", idade: "45", numero_processo: "00012345620234036100", melhor_horario: "Manhã",
+  razao_social: "Empresa Teste 11.222.333/0001-81 Ltda", telefone_responsavel_terceiro: "(66) 99999-1111", tribunal: "TRF3 <script>",
+  valor_causa: "R$ 150.000,00", chave_estranha: "x" })).q;
+ok(n1.eh_responsavel === "sim" && n1.idade === 45 && n1.numero_processo === "0001234-56.2023.4.03.6100" && n1.melhor_horario === "manha"
+  && n1.telefone_responsavel_terceiro === "5566999991111" && n1.valor_causa === "R$ 150.000,00" && !("chave_estranha" in n1)
+  && !/11\.222|<|>/.test(JSON.stringify(n1)) && /documento removido/.test(n1.razao_social),
+  "Normalização: chaves conhecidas, rótulos em códigos, CNJ formatado, sem HTML e com CNPJ mascarado (LGPD)");
+ok(!("idade" in (await normalizar({ idade: "200" })).q) && !("numero_processo" in (await normalizar({ numero_processo: "123" })).q),
+  "Idade fora de 14–120 e número de processo fora do padrão CNJ são descartados");
+const statusQ = async (o) => (await normalizar(o)).s;
+ok(await statusQ({ eh_responsavel: "Não tenho interesse" }) === "sem_interesse" && await statusQ({ eh_responsavel: "Não sou o responsável" }) === "indicacao_terceiro"
+  && await statusQ({ conhecimento_previo: "Falar com especialista" }) === "qualificado" && await statusQ({ interesse_analise: "Sim, quero" }) === "qualificado"
+  && await statusQ({ interesse_analise: "Agora não" }) === "pendente" && await statusQ({}) === "pendente",
+  "Status da qualificação segue a árvore (sem interesse, indicação de terceiro, qualificado, pendente)");
+
+// Construtor: "salvar como" por pergunta.
+const PERGS_Q = [
+  { ...PERG("nome", "Seu nome?"), ordem: 1 },
+  { ...PERG("telefone", "Seu WhatsApp?"), ordem: 2 },
+  { ...PERG("texto_curto", "Sua idade?"), ordem: 3, campo: "idade" },
+  { ...PERG("multipla_escolha", "Você é o responsável pela empresa?"), ordem: 4, campo: "eh_responsavel", opcoes: [
+    { rotulo: "Sou o responsável", pontos: 0 }, { rotulo: "Não sou o responsável", pontos: 0 }, { rotulo: "Não tenho interesse", pontos: 0, desqualifica: true }] },
+  { ...PERG("multipla_escolha", "Melhor horário?"), ordem: 5, campo: "melhor_horario", obrigatoria: false, opcoes: [
+    { rotulo: "Manhã", pontos: 0 }, { rotulo: "Tarde", pontos: 0 }, { rotulo: "Agora", pontos: 0 }] },
+];
+const formQBase = { ...formBase, slug: "qualificacao-ef", titulo: "Qualificação execução fiscal", pontuacao_minima: 0,
+  google_sheets_ativo: false, google_sheets_webhook_url: null };
+const fq = await salvarForm("mkt", formQBase, PERGS_Q);
+const formQId = fq.rows[0]?.id;
+ok(fq.erro === null && formQId, `Marketing salva formulário com "salvar como" (idade, responsável, horário)${fq.erro ? " — " + fq.erro : ""}`);
+ok((await salvarForm("mkt", { ...formQBase, slug: "campo-cpf" }, [...PERGS_Q.slice(0, 2), { ...PERG("texto_curto", "CPF?"), ordem: 3, campo: "cpf" }])).erro !== null
+  && (await salvarForm("mkt", { ...formQBase, slug: "campo-nome" }, [{ ...PERGS_Q[0], campo: "razao_social" }, PERGS_Q[1]])).erro !== null
+  && (await salvarForm("mkt", { ...formQBase, slug: "campo-dup" }, [...PERGS_Q.slice(0, 3), { ...PERG("texto_curto", "Idade de novo?"), ordem: 4, campo: "idade" }])).erro !== null,
+  "Campo fora da lista, campo em nome/telefone e campo repetido são recusados");
+const pubQ = (await svcUm("SELECT crm_form_publico('qualificacao-ef') AS r")).r;
+ok(pubQ?.perguntas?.find((q) => q.ordem === 3)?.campo === "idade" && !JSON.stringify(pubQ).includes("pontos"), "Definição pública traz o campo (sem pontuação)");
+
+// Envio com qualificação estruturada e aviso ao advogado.
+await db.query("DELETE FROM advogado_preferencias WHERE advogado_id = $1", [adv.karolina]);
+await db.query("UPDATE advogados SET telefone_whatsapp = '5566991110000' WHERE id = $1", [adv.karolina]);
+ok(await db.query("UPDATE advogados SET telefone_whatsapp = '123' WHERE id = $1", [adv.karolina]).then(() => false, () => true),
+  "advogados.telefone_whatsapp só aceita 55 + DDD + número");
+const idsQ = Object.fromEntries((await db.query("SELECT ordem, id FROM crm_formulario_perguntas WHERE formulario_id = $1", [formQId])).rows.map((r) => [r.ordem, r.id]));
+const respQ = (tel, extra = {}) => JSON.stringify({ [idsQ[1]]: "Joana Qualificada", [idsQ[2]]: tel, [idsQ[3]]: "45",
+  [idsQ[4]]: "Sou o responsável", [idsQ[5]]: "Manhã", ...extra });
+const enviarQ = async (n, tel, slug, qualif = null, extra = {}, tresArgs = false) => {
+  await svcUm("SELECT crm_form_visita('qualificacao-ef', $1, '{}') AS r", [sess(n)]);
+  return (await svcUm(tresArgs ? "SELECT crm_form_enviar($1, $2::jsonb, $3) AS r" : "SELECT crm_form_enviar($1, $2::jsonb, $3, $4::jsonb) AS r",
+    tresArgs ? [sess(n), respQ(tel, extra), slug] : [sess(n), respQ(tel, extra), slug, qualif === null ? null : JSON.stringify(qualif)])).r;
+};
+const fichaQ = async (tel) => (await db.query(`SELECT id, advogado_id, idade_lead, status_qualificacao, melhor_horario_contato, qualificacao_dados, resumo_fatos
+  FROM fichas_clientes WHERE telefone = $1 AND origem_cadastro = 'formulario'`, [`55${tel.replace(/\D/g, "")}`])).rows[0] ?? {};
+const q1 = await enviarQ(60, "(66) 99240-0001", "karolina-kedma-araujo",
+  { numero_processo: "00012345620234036100", tribunal: "TRF3", razao_social: "Empresa Teste Ltda", idade: "99", relato: "não entra" });
+const fq1 = await fichaQ("(66) 99240-0001");
+ok(q1?.status === "qualificado" && fq1.advogado_id === adv.karolina && fq1.idade_lead === 45 && fq1.status_qualificacao === "qualificado"
+  && fq1.melhor_horario_contato === "manha" && fq1.qualificacao_dados?.razao_social === "Empresa Teste Ltda" && !("relato" in (fq1.qualificacao_dados ?? {})),
+  "Formulário grava idade, status, horário e dados do link (resposta do formulário vence o parâmetro; chave estranha descartada)");
+ok(/Perfil e qualificação \(qualificado\)/.test(fq1.resumo_fatos ?? "") && /Processo: 0001234-56\.2023\.4\.03\.6100/.test(fq1.resumo_fatos ?? "")
+  && !/Sua idade\?/.test(fq1.resumo_fatos ?? ""), "Resumo da ficha ganha o bloco legível de qualificação (sem repetir as perguntas com campo)");
+ok(q1?.status_qualificacao === "qualificado" && q1?.notificar?.whatsapp === "5566991110000" && q1?.notificar?.ficha_id === fq1.id
+  && q1?.notificar?.qualificacao?.numero_processo === "0001234-56.2023.4.03.6100" && !JSON.stringify(q1.notificar).includes("Relato"),
+  "Resposta traz o bloco 'notificar' com o WhatsApp do advogado (advogados.telefone_whatsapp), sem o relato");
+await db.query("INSERT INTO advogado_preferencias (advogado_id, whatsapp_notificacao) VALUES ($1, '5566991112222')", [adv.karolina]);
+ok((await enviarQ(61, "(66) 99240-0002", "karolina-kedma-araujo"))?.notificar?.whatsapp === "5566991112222",
+  "O WhatsApp de 'Disponibilidade & notificações' tem prioridade sobre o do cadastro");
+const q3 = await enviarQ(62, "(66) 99240-0003", null);
+ok(q3?.status === "qualificado" && q3?.notificar === null, "Ficha sem responsável: sem aviso (ninguém para avisar ainda)");
+const q4 = await enviarQ(63, "(66) 99240-0004", "karolina-kedma-araujo", null, { [idsQ[4]]: "Não sou o responsável", [idsQ[5]]: "" });
+ok((await fichaQ("(66) 99240-0004")).status_qualificacao === "indicacao_terceiro" && q4?.status_qualificacao === "indicacao_terceiro",
+  "'Não sou o responsável' vira indicação de terceiro");
+const q5 = await enviarQ(64, "(66) 99240-0005", "karolina-kedma-araujo", null, { [idsQ[4]]: "Não tenho interesse" });
+ok(q5?.status === "desqualificado" && !(await fichaQ("(66) 99240-0005")).id, "'Não tenho interesse' desqualifica (sem ficha)");
+const q6 = await enviarQ(65, "(66) 99240-0006", "karolina-kedma-araujo", null, {}, true);
+ok(q6?.status === "qualificado" && (await fichaQ("(66) 99240-0006")).idade_lead === 45, "Versão de 3 argumentos (Edge antiga) continua e já grava a qualificação");
+await enviarQ(66, "(66) 99240-0003", null, { exequente: "Fazenda Nacional" });
+ok((await fichaQ("(66) 99240-0003")).qualificacao_dados?.exequente === "Fazenda Nacional", "Novo envio do mesmo telefone em 24 h soma a qualificação na ficha aberta");
+
+// Bot (n8n): grava a qualificação da conversa; só a service_role.
+const bot = (await svcUm("SELECT crm_qualificacao_registrar('66992400003', $1::jsonb) AS r",
+  [JSON.stringify({ eh_responsavel: "Não sou o responsável", nome_responsavel_terceiro: "Pedro Indicado" })])).r;
+const fq3 = await fichaQ("(66) 99240-0003");
+ok(bot?.ok === true && fq3.status_qualificacao === "indicacao_terceiro" && fq3.qualificacao_dados?.nome_responsavel_terceiro === "Pedro Indicado"
+  && fq3.qualificacao_dados?.exequente === "Fazenda Nacional", "crm_qualificacao_registrar soma os dados e recalcula o status");
+ok(/permission denied/i.test((await como("fernanda", "SELECT crm_qualificacao_registrar('66992400003', '{}')")).erro ?? "")
+  && /permission denied/i.test((await como("anon", "SELECT crm_qualificacao_registrar('66992400003', '{}')")).erro ?? ""),
+  "crm_qualificacao_registrar: só a service_role");
+ok(/permission denied/i.test((await como("caio", "UPDATE fichas_clientes SET status_qualificacao = 'qualificado' WHERE id = $1", [f.caio])).erro ?? "")
+  && /permission denied/i.test((await como("caio", "UPDATE fichas_clientes SET qualificacao_dados = '{}' WHERE id = $1", [f.caio])).erro ?? ""),
+  "Qualificação não é editável pelo CRM (fora do GRANT de UPDATE: só o servidor grava)");
+
+// Quem vê a jornada: exatamente as fichas que já via; marketing, a equipe real (sem relato nem CPF).
+const jornada = async (quem) => new Set((await como(quem, "SELECT ficha_id FROM vw_rastreamento_ponta_a_ponta")).rows.map((r) => r.ficha_id));
+for (const quem of ["fernanda", "caio", "karolina", "ana", "dev"]) {
+  ok(iguais(await jornada(quem), ids(await como(quem, "SELECT id FROM fichas_clientes"))), `${quem}: a jornada mostra exatamente as fichas que já vê`);
+}
+const realMkt = new Set((await db.query(`SELECT f.id FROM fichas_clientes f LEFT JOIN advogados r ON r.id = f.advogado_id
+  WHERE f.advogado_id IS NULL OR r.cargo IN ('advogado', 'socio', 'estagiario')`)).rows.map((r) => r.id));
+const jMkt = await jornada("mkt");
+ok(iguais(jMkt, realMkt) && !jMkt.has(f.dev) && jMkt.has(fq1.id), "Marketing vê a jornada de todos os leads reais, nunca os de teste do desenvolvedor");
+const linhaMkt = (await como("mkt", "SELECT * FROM vw_rastreamento_ponta_a_ponta WHERE ficha_id = $1", [fq1.id])).rows[0] ?? {};
+ok(linhaMkt.nome_cliente === "Joana Qualificada" && linhaMkt.canal === "formulario" && linhaMkt.status_qualificacao === "qualificado"
+  && linhaMkt.idade_lead === 45 && linhaMkt.razao_social === "Empresa Teste Ltda" && linhaMkt.formulario_titulo === "Qualificação execução fiscal"
+  && linhaMkt.advogado_id === adv.karolina, "Linha da jornada: perfil, origem, formulário, qualificação e responsável");
+const colunasJornada = (await db.query(`SELECT string_agg(column_name, ',') AS c FROM information_schema.columns
+  WHERE table_name IN ('vw_rastreamento_ponta_a_ponta', 'vw_marketing_leads_advogados')`)).rows[0].c;
+ok(!/resumo_fatos|cpf|documento|historico/.test(colunasJornada) && (await como("mkt", "SELECT resumo_fatos FROM vw_rastreamento_ponta_a_ponta")).erro !== null,
+  "Views da jornada não têm relato, CPF nem conversa (LGPD/sigilo)");
+ok((await como("mkt", "SELECT id FROM fichas_clientes")).rows.length === 0
+  && (await como("mkt", "UPDATE fichas_clientes SET etapa_funil = 'perdido' WHERE id = $1", [fq1.id])).afetadas === 0,
+  "Marketing continua sem ler a tabela de fichas e sem mudar etapa (só leitura da jornada)");
+const resumoMkt = Object.fromEntries((await como("mkt", "SELECT * FROM vw_resumo_marketing_advogados")).rows.map((r) => [r.advogado_id, r]));
+ok(Number(resumoMkt[adv.karolina]?.total_leads) > 0 && !resumoMkt[adv.dev] && !resumoMkt[adv.mkt] && (await como("dev", "SELECT * FROM vw_resumo_marketing_advogados")).rows.length === 0,
+  "Resumo por advogado: marketing vê as abas da equipe; desenvolvedor não vê a equipe real");
+ok(/permission denied/i.test((await como("anon", "SELECT * FROM vw_rastreamento_ponta_a_ponta")).erro ?? "")
+  && /permission denied/i.test((await como("anon", "SELECT * FROM crm_rastreamento_leads()")).erro ?? ""), "anon não lê a jornada");
+
+// Roteiro de qualificação (execução fiscal).
+const tpl = async (quem) => (await como(quem, "SELECT variaveis, fluxo FROM crm_templates_qualificacao WHERE slug = 'execucao_fiscal'")).rows[0];
+const tplMkt = await tpl("mkt");
+ok(tplMkt?.variaveis?.length === 14 && tplMkt.fluxo?.inicio === "abertura" && (await tpl("caio"))?.fluxo?.etapas?.horario,
+  "Template de execução fiscal: 14 variáveis e a árvore completa, legível pela equipe e pelo marketing");
+ok(!/R\$|%|garant|com certeza/i.test(JSON.stringify(tplMkt?.fluxo ?? {})), "Template sem valores, percentuais nem promessa de resultado (OAB)");
+ok(/permission denied/i.test((await como("anon", "SELECT * FROM crm_templates_qualificacao")).erro ?? "")
+  && /permission denied/i.test((await como("caio", "UPDATE crm_templates_qualificacao SET ativo = false")).erro ?? ""),
+  "Template: anon não lê; o CRM não altera (só a service_role)");
+
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;
 ok(semRls.length === 0, `Todas as tabelas do public com RLS${semRls.length ? ": faltam " + semRls.map((r) => r.relname).join(", ") : ""}`);
@@ -990,7 +1131,9 @@ const PERMITIDAS = new Set(["pode_acessar_ficha", "advogado_atual_id", "crm_carg
   "crm_formularios_metricas", "crm_segredo_definir", "crm_segredo_status", "verificar_advogado_disponivel",
   "crm_status_disponibilidade", "crm_sugerir_horarios_alternativos", "crm_notificacao_reenviar",
   // v16: cadastro de lead pelo CRM (valida o chamador por dentro).
-  "crm_adicionar_lead_advogado"]);
+  "crm_adicionar_lead_advogado",
+  // v18: jornada dos leads (filtra pelo cargo do JWT; sem relato nem CPF).
+  "crm_rastreamento_leads", "crm_resumo_leads_advogados"]);
 const authExec = (await db.query("SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosecdef AND has_function_privilege('authenticated', p.oid, 'EXECUTE')")).rows.map((r) => r.proname);
 const inesperadas = authExec.filter((n) => !PERMITIDAS.has(n));
 ok(inesperadas.length === 0, `Funções SECURITY DEFINER para authenticated = só a lista aprovada (${authExec.length})${inesperadas.length ? ": inesperadas " + inesperadas.join(", ") : ""}`);

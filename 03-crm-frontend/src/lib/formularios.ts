@@ -51,17 +51,24 @@ export async function listarFormularios(): Promise<ResumoFormulario[]> {
   }));
 }
 
+/** Perguntas com o "Salvar como" (v18); banco ainda sem a v18 (42703): lê sem a coluna. */
+async function lerPerguntas(id: string) {
+  const base = "id,ordem,texto_pergunta,tipo,opcoes,obrigatoria";
+  const p = await supabase.from("crm_formulario_perguntas").select(`${base},campo`).eq("formulario_id", id).order("ordem");
+  return p.error?.code === "42703" ? supabase.from("crm_formulario_perguntas").select(base).eq("formulario_id", id).order("ordem") : p;
+}
+
 export async function carregarFormulario(id: string): Promise<FormularioEdicao> {
   const [f, p, r] = await Promise.all([
     supabase.from("crm_formularios").select("*").eq("id", id).single(),
-    supabase.from("crm_formulario_perguntas").select("id,ordem,texto_pergunta,tipo,opcoes,obrigatoria").eq("formulario_id", id).order("ordem"),
+    lerPerguntas(id),
     supabase.from("crm_formulario_regras_qualificacao").select("pergunta_id,operador,valor,acao,ordem").eq("formulario_id", id).order("ordem"),
   ]);
   if (f.error || p.error || r.error) throw new Error("Não foi possível abrir o formulário.");
   const d = f.data as Record<string, unknown>;
   const s = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : "");
   const ap = (d.config_aparencia ?? {}) as { cor?: string; tema?: string };
-  const perguntas = (p.data ?? []) as { id: string; ordem: number; texto_pergunta: string; tipo: string; opcoes: unknown; obrigatoria: boolean }[];
+  const perguntas = (p.data ?? []) as { id: string; ordem: number; texto_pergunta: string; tipo: string; opcoes: unknown; obrigatoria: boolean; campo?: string | null }[];
   const ordemDe = new Map(perguntas.map((q) => [q.id, q.ordem]));
   return {
     id, slug: s("slug"), titulo: s("titulo"), subtitulo: s("subtitulo"), texto_botao: s("texto_botao") || "Começar",
@@ -80,6 +87,7 @@ export async function carregarFormulario(id: string): Promise<FormularioEdicao> 
       obrigatoria: q.obrigatoria,
       opcoes: Array.isArray(q.opcoes) ? (q.opcoes as { rotulo?: string; pontos?: number; desqualifica?: boolean }[]).map((o) => ({
         rotulo: o.rotulo ?? "", pontos: Number(o.pontos) || 0, desqualifica: o.desqualifica === true })) : [],
+      campo: q.campo ?? null,
     })),
     regras: ((r.data ?? []) as { pergunta_id: string; operador: string; valor: string; acao: string }[]).map((x) => ({
       chave: novaChave(), pergunta_ordem: ordemDe.get(x.pergunta_id) ?? 1, operador: x.operador as OperadorRegra, valor: x.valor,
@@ -176,9 +184,12 @@ async function edge<T>(corpo: Record<string, unknown>): Promise<T> {
 export const carregarPublico = (slug: string) => edge<DefinicaoPublica>({ acao: "carregar", slug });
 export const registrarVisita = (slug: string, sessao: string, origem: Record<string, string>) => edge<{ ok: boolean }>({ acao: "visita", slug, sessao, origem });
 export const registrarProgresso = (sessao: string, etapa: number) => edge<{ ok: boolean }>({ acao: "progresso", sessao, etapa });
-export const enviarRespostas = (sessao: string, respostas: Record<string, string>, fbp: string | null, adv: string | null = null) =>
+export const enviarRespostas = (sessao: string, respostas: Record<string, string>, fbp: string | null, adv: string | null = null,
+  qualificacao: Record<string, string> | null = null) =>
   edge<{ status: "qualificado" | "desqualificado"; mensagem: string; whatsappUrl: string | null; eventId: string | null }>(
-    { acao: "enviar", sessao, respostas, ...(fbp ? { fbp } : {}), ...(adv ? { adv } : {}) });
+    { acao: "enviar", sessao, respostas, ...(fbp ? { fbp } : {}), ...(adv ? { adv } : {}),
+      // v18: dados do link da campanha (razão social, processo...), lidos e tirados da URL ao abrir a página.
+      ...(qualificacao && Object.keys(qualificacao).length ? { qualificacao } : {}) });
 
 /** v16: link individual do advogado (?adv=slug). Formato inválido é ignorado. */
 export function advogadoDaUrl(busca: string): string | null {

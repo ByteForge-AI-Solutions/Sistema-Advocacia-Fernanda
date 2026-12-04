@@ -18,6 +18,9 @@ test("Cargos: só sócio e marketing_digital abrem o módulo; marketing fica pre
   for (const c of ["advogado", "estagiario", "desenvolvedor", "", "Marketing_Digital"]) assert.equal(podeVerMarketing(c), false, c);
   assert.equal(ehMarketing("socio"), false);
   assert.equal(rotaPermitidaMarketing(ROTA_MARKETING), true);
+  // v18: a jornada dos leads (só leitura) também é do marketing.
+  assert.equal(rotaPermitidaMarketing("/painel/leads"), true);
+  assert.equal(rotaPermitidaMarketing("/painel/leadsx"), false);
   for (const rota of ["/painel", "/painel/atendimentos", "/painel/prospeccao", "/painel/financeiro", "/painel/marketingx"]) {
     assert.equal(rotaPermitidaMarketing(rota), false, rota);
   }

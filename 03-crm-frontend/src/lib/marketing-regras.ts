@@ -20,8 +20,11 @@ export function podeVerMarketing(cargo: string): boolean {
 }
 
 /** Rota liberada para quem é de marketing: só o próprio módulo. */
+/** v18: a jornada dos leads (só leitura) também é do marketing. */
+export const ROTA_LEADS = "/painel/leads";
+
 export function rotaPermitidaMarketing(pathname: string): boolean {
-  return pathname === ROTA_MARKETING || pathname.startsWith(`${ROTA_MARKETING}/`);
+  return [ROTA_MARKETING, ROTA_LEADS].some((r) => pathname === r || pathname.startsWith(`${r}/`));
 }
 
 export type Canal = "meta_ads" | "google_ads" | "formulario" | "indicacao" | "organico" | "manual";

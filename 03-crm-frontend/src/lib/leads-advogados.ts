@@ -6,7 +6,7 @@ import { paraRpcLead, type Metricas, type NovoLead } from "@/lib/leads-advogados
 /**
  * Leads por advogado (v16). Tudo pelo RLS (views security_invoker):
  * - sócio vê o escritório; advogado, só os dele (e os sem responsável da área);
- * - desenvolvedor, só os de teste; marketing digital não lê estas views.
+ * - desenvolvedor, só os de teste; marketing digital (v18) lê a equipe real, só leitura, sem relato nem CPF.
  * Mudança de etapa: fichas_clientes, o mesmo caminho do "Editar lead" (gatilho crm_fichas_lead).
  * O CRM não escreve em dfu_*.
  */
@@ -41,6 +41,8 @@ export interface LeadAdvogado {
   qualificado: boolean;
   ativo: boolean;
   conversao_ads_enviada: boolean;
+  /** v18 (ausente antes da migração). */
+  status_qualificacao?: string | null;
 }
 
 const LIMITE_LISTA = 100;
@@ -78,12 +80,14 @@ export async function carregarMetricas(advogadoId: string | null): Promise<Metri
 }
 
 export async function carregarLeads(advogadoId: string | null): Promise<LeadAdvogado[]> {
-  let q = supabase.from("vw_marketing_leads_advogados")
-    .select("ficha_id,advogado_id,advogado_nome,nome_cliente,telefone,area,tipo_caso,etapa,criado_em,canal,utm_campaign,ad_headline,convertido,qualificado,ativo,conversao_ads_enviada")
-    .order("criado_em", { ascending: false })
-    .limit(LIMITE_LISTA);
-  if (advogadoId) q = q.eq("advogado_id", advogadoId);
-  const { data, error } = await q.overrideTypes<LeadAdvogado[], { merge: false }>();
+  const colunas = "ficha_id,advogado_id,advogado_nome,nome_cliente,telefone,area,tipo_caso,etapa,criado_em,canal,utm_campaign,ad_headline,convertido,qualificado,ativo,conversao_ads_enviada";
+  const consulta = (cols: string) => {
+    const q = supabase.from("vw_marketing_leads_advogados").select(cols).order("criado_em", { ascending: false }).limit(LIMITE_LISTA);
+    return (advogadoId ? q.eq("advogado_id", advogadoId) : q).overrideTypes<LeadAdvogado[], { merge: false }>();
+  };
+  // v18: status da qualificação; banco ainda na v16 (42703) responde sem ele.
+  let { data, error } = await consulta(`${colunas},status_qualificacao`);
+  if (error?.code === "42703") ({ data, error } = await consulta(colunas));
   if (error) throw new Error(semMigracao(error) ? "Aplique a migração v16 para ver os leads por advogado." : "Não foi possível carregar os leads.");
   return data ?? [];
 }

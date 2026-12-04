@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, FlaskConical, KeyRound, LoaderCircle, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, FlaskConical, KeyRound, ListChecks, LoaderCircle, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { FormularioVisual } from "@/components/formularios/formulario-visual";
 import { AREAS_JURIDICAS } from "@/lib/advogados";
 import { definirTokenCapi, salvarFormulario, statusTokenCapi, type StatusToken } from "@/lib/formularios";
@@ -19,6 +19,7 @@ import {
   type StatusFormulario,
   type TipoPergunta,
 } from "@/lib/formularios-regras";
+import { CAMPOS_QUALIFICACAO, CAMPO_INFO, isCampoQualificacao, presetExecucaoFiscal, validarCampos } from "@/lib/qualificacao-regras";
 
 type Aba = "geral" | "aparencia" | "perguntas" | "qualificacao" | "comportamento" | "notificacoes" | "integracoes";
 const ABAS: { valor: Aba; label: string }[] = [
@@ -99,7 +100,7 @@ export function EditorFormulario({ inicial, onFechar, onSalvo, advogados }: {
   }));
 
   async function salvar() {
-    const problema = validarFormulario(f);
+    const problema = validarFormulario(f) ?? validarCampos(f.perguntas);
     if (problema) {
       setErro(problema);
       return;
@@ -132,6 +133,21 @@ export function EditorFormulario({ inicial, onFechar, onSalvo, advogados }: {
   }
 
   const regrasPossiveis = f.perguntas.map((p, i) => ({ ordem: i + 1, p }));
+
+  // v18: modelo de um clique. Formulário já salvo mantém endereço, título e status.
+  function aplicarPresetExecucaoFiscal() {
+    const temConteudo = f.perguntas.some((p) => p.tipo !== "nome" && p.tipo !== "telefone") || f.regras.length > 0;
+    if (temConteudo && !window.confirm("Substituir as perguntas e regras atuais pelo modelo \"Qualificação — Execução Fiscal\"?")) return;
+    const m = presetExecucaoFiscal(novaChave);
+    setF((x) => ({
+      ...x, ...m,
+      slug: x.id || slugManual ? x.slug : m.slug,
+      titulo: x.titulo.trim() ? x.titulo : m.titulo,
+      subtitulo: x.subtitulo.trim() ? x.subtitulo : m.subtitulo,
+      status: x.id ? x.status : m.status,
+    }));
+    setErro(null);
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex items-stretch justify-center bg-slate-950/50 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Configurações do formulário">
@@ -236,6 +252,19 @@ export function EditorFormulario({ inicial, onFechar, onSalvo, advogados }: {
 
               {aba === "perguntas" && (
                 <>
+                  <div className="flex flex-col gap-3 rounded-xl border border-navy-100 bg-navy-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 text-sm text-slate-700">
+                      <p className="font-medium text-navy-950">Modelo: Qualificação — Execução Fiscal</p>
+                      <p className="mt-0.5 text-xs text-slate-600">
+                        Responsável, conhecimento do processo, análise e melhor horário. Os dados do processo podem vir no link da campanha:
+                        <code className="ml-1 break-all rounded bg-white px-1 text-slate-700">?razao_social=…&amp;numero_processo=…&amp;tribunal=…</code>
+                      </p>
+                    </div>
+                    <button type="button" onClick={aplicarPresetExecucaoFiscal}
+                      className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
+                      <ListChecks className="size-4" aria-hidden /> Usar modelo
+                    </button>
+                  </div>
                   {f.perguntas.map((p, i) => (
                     <div key={p.chave} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                       <div className="flex items-start gap-3">
@@ -247,13 +276,26 @@ export function EditorFormulario({ inicial, onFechar, onSalvo, advogados }: {
                             <select className={campo} value={p.tipo} aria-label={`Tipo da pergunta ${i + 1}`} onChange={(e) => {
                               const tipo = e.target.value as TipoPergunta;
                               mudaPergunta(i, { tipo, opcoes: tipo === "multipla_escolha" && p.opcoes.length < 2
-                                ? [{ rotulo: "Sim", pontos: 1, desqualifica: false }, { rotulo: "Não", pontos: 0, desqualifica: false }] : p.opcoes });
+                                ? [{ rotulo: "Sim", pontos: 1, desqualifica: false }, { rotulo: "Não", pontos: 0, desqualifica: false }] : p.opcoes,
+                                campo: tipo === "nome" || tipo === "telefone" ? null : p.campo });
                             }}>
                               {TIPOS_PERGUNTA.map((t) => <option key={t} value={t}>{TIPO_LABEL[t]}</option>)}
                             </select>
                           </div>
                           {p.tipo !== "nome" && p.tipo !== "telefone" && (
-                            <Interruptor checked={p.obrigatoria} onChange={(v) => mudaPergunta(i, { obrigatoria: v })} label="Obrigatória" />
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                              <Interruptor checked={p.obrigatoria} onChange={(v) => mudaPergunta(i, { obrigatoria: v })} label="Obrigatória" />
+                              <label className="flex items-center gap-2 text-sm text-slate-700" title="Grava a resposta como dado estruturado do lead (Jornada do lead e aviso ao advogado)">
+                                <span className="shrink-0">Salvar como</span>
+                                <select className={`${campo} sm:w-64`} value={p.campo ?? ""} aria-label={`Salvar a resposta da pergunta ${i + 1} como`}
+                                  onChange={(e) => mudaPergunta(i, { campo: isCampoQualificacao(e.target.value) ? e.target.value : null })}>
+                                  <option value="">Só no resumo da ficha</option>
+                                  {CAMPOS_QUALIFICACAO.filter((c) => CAMPO_INFO[c].tipos.includes(p.tipo) || c === p.campo).map((c) => (
+                                    <option key={c} value={c}>{CAMPO_INFO[c].label}</option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
                           )}
                           {p.tipo === "multipla_escolha" && (
                             <div className="space-y-2">

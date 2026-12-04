@@ -3,14 +3,22 @@
  * A validação espelha a RPC crm_adicionar_lead_advogado; quem decide é o banco.
  */
 
-/** Quem abre a tela: sócio e desenvolvedor (com abas por advogado) e advogado (só os dele). */
-export const CARGOS_LEADS = ["socio", "advogado", "desenvolvedor"] as const;
+/**
+ * Quem abre a tela: sócio, desenvolvedor e marketing digital (abas por advogado) e advogado (só os dele).
+ * v18: o marketing audita a jornada (origem, qualificação, etapa, conversão), só leitura; o banco não
+ * entrega relato nem CPF nas views (vw_rastreamento_ponta_a_ponta).
+ */
+export const CARGOS_LEADS = ["socio", "advogado", "desenvolvedor", "marketing_digital"] as const;
 export function podeVerLeadsPorAdvogado(cargo: string): boolean {
   return (CARGOS_LEADS as readonly string[]).includes(cargo);
 }
-/** Abas por advogado e seletor de responsável: só sócio e desenvolvedor. */
+/** Abas por advogado: sócio, desenvolvedor e marketing digital. */
 export function veEquipeNosLeads(cargo: string): boolean {
-  return cargo === "socio" || cargo === "desenvolvedor";
+  return cargo === "socio" || cargo === "desenvolvedor" || cargo === "marketing_digital";
+}
+/** Cadastrar lead, mudar etapa e escolher responsável: todos que abrem a tela, menos o marketing (só leitura). */
+export function podeEditarLeads(cargo: string): boolean {
+  return podeVerLeadsPorAdvogado(cargo) && cargo !== "marketing_digital";
 }
 
 export const CANAIS_LEAD = ["manual", "indicacao", "meta_ads", "google_ads"] as const;

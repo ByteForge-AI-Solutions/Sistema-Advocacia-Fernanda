@@ -31,6 +31,8 @@ export interface PerguntaEdicao {
   tipo: TipoPergunta;
   obrigatoria: boolean;
   opcoes: OpcaoEdicao[];
+  /** v18: "Salvar como" (perfil/qualificação: idade, razao_social...). Lista em qualificacao-regras.ts. */
+  campo?: string | null;
 }
 export type OperadorRegra = "igual" | "diferente" | "contem";
 export interface RegraEdicao {
@@ -153,6 +155,7 @@ export function paraRpc(f: FormularioEdicao) {
     p_perguntas: f.perguntas.map((p, i) => ({
       ordem: i + 1, texto_pergunta: p.texto_pergunta.trim(), tipo: p.tipo, obrigatoria: p.tipo === "nome" || p.tipo === "telefone" ? true : p.obrigatoria,
       opcoes: p.tipo === "multipla_escolha" ? p.opcoes.map((o) => ({ rotulo: o.rotulo.trim(), pontos: o.pontos, desqualifica: o.desqualifica })) : [],
+      campo: p.tipo === "nome" || p.tipo === "telefone" ? null : p.campo || null,
     })),
     p_regras: f.regras.map((r, i) => ({ pergunta_ordem: r.pergunta_ordem, operador: r.operador, valor: r.valor.trim(), acao: r.acao, ordem: i + 1 })),
   };
@@ -173,7 +176,7 @@ export interface DefinicaoPublica {
   mensagem_sucesso: string;
   mensagem_desqualificado: string;
   meta_pixel_id: string | null;
-  perguntas: { id: string; ordem: number; texto: string; tipo: TipoPergunta; obrigatoria: boolean; opcoes: string[] }[];
+  perguntas: { id: string; ordem: number; texto: string; tipo: TipoPergunta; obrigatoria: boolean; opcoes: string[]; campo?: string | null }[];
 }
 
 export function definicaoDaEdicao(f: FormularioEdicao): DefinicaoPublica {
@@ -182,7 +185,7 @@ export function definicaoDaEdicao(f: FormularioEdicao): DefinicaoPublica {
     texto_botao: f.texto_botao || "Começar", aparencia: { cor: f.cor, tema: f.tema },
     mensagem_sucesso: f.mensagem_sucesso, mensagem_desqualificado: f.mensagem_desqualificado, meta_pixel_id: null,
     perguntas: f.perguntas.map((p, i) => ({ id: p.chave, ordem: i + 1, texto: p.texto_pergunta || `Pergunta ${i + 1}`, tipo: p.tipo,
-      obrigatoria: p.obrigatoria, opcoes: p.opcoes.map((o) => o.rotulo || "Opção") })),
+      obrigatoria: p.obrigatoria, opcoes: p.opcoes.map((o) => o.rotulo || "Opção"), campo: p.campo ?? null })),
   };
 }
 

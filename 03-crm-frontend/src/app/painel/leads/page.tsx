@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, CircleCheck, Inbox, Link2, LoaderCircle, Megaphone, Plus, RefreshCw, ShieldAlert, Target, Workflow } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { CircleAlert, CircleCheck, Eye, Inbox, Link2, LoaderCircle, Megaphone, Plus, RefreshCw, Route, ShieldAlert, Target, Workflow } from "lucide-react";
+import { JornadaLeadModal } from "@/components/leads/jornada-lead-modal";
 import { useAuth } from "@/components/auth-provider";
 import { MudarEtapaModal } from "@/components/leads/mudar-etapa-modal";
 import { NovoLeadModal } from "@/components/leads/novo-lead-modal";
@@ -18,13 +19,25 @@ import {
   type LeadAdvogado,
   type ResumoAdvogado,
 } from "@/lib/leads-advogados";
-import { formatarTelefoneLead, podeVerLeadsPorAdvogado, taxaConversao, veEquipeNosLeads, type Metricas } from "@/lib/leads-advogados-regras";
+import { formatarTelefoneLead, podeEditarLeads, podeVerLeadsPorAdvogado, taxaConversao, veEquipeNosLeads, type Metricas } from "@/lib/leads-advogados-regras";
 import { CANAL_INFO, isCanal } from "@/lib/marketing-regras";
+import { STATUS_QUALIFICACAO_INFO, fichaDaUrl, statusQualificacao } from "@/lib/qualificacao-regras";
 
 const fmtNum = new Intl.NumberFormat("pt-BR");
 const fmtPct = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const fmtData = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 const rotuloCanal = (c: string) => (isCanal(c) ? CANAL_INFO[c].label : c);
+
+// ?ficha=<uuid> (link do aviso no WhatsApp): lido sem useSearchParams (sem Suspense) e sem divergir na hidratação.
+const semInscricao = () => () => {};
+const fichaNaUrl = () => fichaDaUrl(window.location.search);
+const fichaNoServidor = () => null;
+
+function SeloQualificacao({ status }: { status: string | null | undefined }) {
+  if (!status) return null;
+  const info = STATUS_QUALIFICACAO_INFO[statusQualificacao(status)];
+  return <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${info.estilo}`}>{info.label}</span>;
+}
 
 function Cartao({ rotulo, valor, detalhe, className = "" }: { rotulo: string; valor: string; detalhe?: string; className?: string }) {
   return (
@@ -37,14 +50,25 @@ function Cartao({ rotulo, valor, detalhe, className = "" }: { rotulo: string; va
 }
 
 /**
- * Leads por advogado (v16). Sócio e desenvolvedor: abas "Todos" + uma por advogado (o RLS limita o
- * desenvolvedor aos próprios leads de teste). Advogado: só os próprios leads. Marketing digital
- * não abre esta tela (o layout o mantém em /painel/marketing; as views não entregam nada a ele).
+ * Leads por advogado (v16). Sócio e desenvolvedor: abas "Todos" + uma por advogado (o banco limita o
+ * desenvolvedor aos próprios leads de teste). Advogado: só os próprios leads.
+ * v18: marketing digital vê as abas e a jornada de cada lead (Origem → Perfil & Qualificação →
+ * Conversão), só leitura; as views não trazem relato nem CPF.
  */
 export default function LeadsPorAdvogadoPage() {
   const { perfil } = useAuth();
   const permitido = !!perfil && podeVerLeadsPorAdvogado(perfil.cargo);
   const comAbas = !!perfil && veEquipeNosLeads(perfil.cargo);
+  const podeEditar = !!perfil && podeEditarLeads(perfil.cargo);
+  const fichaUrl = useSyncExternalStore(semInscricao, fichaNaUrl, fichaNoServidor);
+  const [jornada, setJornada] = useState<string | null>(null);
+  const [urlAtendida, setUrlAtendida] = useState(false);
+  const jornadaAberta = jornada ?? (urlAtendida ? null : fichaUrl);
+  const fecharJornada = () => {
+    setJornada(null);
+    setUrlAtendida(true);
+    if (fichaUrl) window.history.replaceState(window.history.state, "", window.location.pathname);
+  };
   const [aba, setAba] = useState<string | null>(null); // null = "Todos"
   const [versao, setVersao] = useState(0);
   const [resumo, setResumo] = useState<ResumoAdvogado[]>([]);
@@ -100,7 +124,7 @@ export default function LeadsPorAdvogadoPage() {
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10 sm:px-6 sm:py-16">
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
           <ShieldAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
-          <p>Leads por advogado é exclusivo de sócios, advogados titulares e da conta de desenvolvedor.</p>
+          <p>Leads por advogado é exclusivo de sócios, advogados titulares, marketing digital e da conta de desenvolvedor.</p>
         </div>
       </main>
     );
@@ -118,17 +142,22 @@ export default function LeadsPorAdvogadoPage() {
           <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-navy-950">
             <Target className="size-6 text-navy-700" aria-hidden /> {comAbas ? "Leads por advogado" : "Meus leads"}
           </h1>
-          <p className="mt-1 text-sm text-slate-500">Origem de campanha, etapa e conversão de cada lead.</p>
+          <p className="mt-1 text-sm text-slate-500">
+            Origem de campanha, qualificação, etapa e conversão de cada lead.
+            {!podeEditar && <span className="ml-1 inline-flex items-center gap-1 text-slate-600"><Eye className="size-3.5" aria-hidden />Só leitura.</span>}
+          </p>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex">
+        <div className={`grid gap-2 sm:flex ${podeEditar ? "grid-cols-2" : "grid-cols-1"}`}>
           <button type="button" onClick={recarregar} disabled={carregando}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-white disabled:opacity-60 sm:min-h-0">
             <RefreshCw className={`size-4 ${carregando ? "animate-spin" : ""}`} aria-hidden /> Atualizar
           </button>
-          <button type="button" onClick={() => setNovoAberto(true)}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy-800 sm:min-h-0">
-            <Plus className="size-4" aria-hidden /> Adicionar lead
-          </button>
+          {podeEditar && (
+            <button type="button" onClick={() => setNovoAberto(true)}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-navy-800 sm:min-h-0">
+              <Plus className="size-4" aria-hidden /> Adicionar lead
+            </button>
+          )}
         </div>
       </div>
 
@@ -191,7 +220,7 @@ export default function LeadsPorAdvogadoPage() {
                       {etapa?.label ?? l.etapa}
                     </span>
                   </div>
-                  <div className="mt-2"><TelefoneAcoes telefone={l.telefone} /></div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2"><TelefoneAcoes telefone={l.telefone} /><SeloQualificacao status={l.status_qualificacao} /></div>
                   <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
                     <div className="min-w-0">
                       <dt className="text-xs text-slate-500">Área</dt>
@@ -220,10 +249,18 @@ export default function LeadsPorAdvogadoPage() {
                       {l.conversao_ads_enviada && <span className="inline-flex items-center gap-1 text-xs font-medium text-navy-700"><Megaphone className="size-3.5" aria-hidden />Ads enviada</span>}
                     </p>
                   )}
-                  <button type="button" onClick={() => setEditando(l)}
-                    className="mt-3 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg text-sm font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
-                    <Workflow className="size-4" aria-hidden /> Mudar etapa
-                  </button>
+                  <div className={`mt-3 grid gap-2 ${podeEditar ? "grid-cols-2" : "grid-cols-1"}`}>
+                    <button type="button" onClick={() => setJornada(l.ficha_id)}
+                      className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg text-sm font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
+                      <Route className="size-4" aria-hidden /> Jornada
+                    </button>
+                    {podeEditar && (
+                      <button type="button" onClick={() => setEditando(l)}
+                        className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg text-sm font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
+                        <Workflow className="size-4" aria-hidden /> Mudar etapa
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -265,6 +302,7 @@ export default function LeadsPorAdvogadoPage() {
                           {etapa?.label ?? l.etapa}
                         </span>
                         <span className="mt-1 flex flex-wrap gap-1.5">
+                          <SeloQualificacao status={l.status_qualificacao} />
                           {l.convertido && <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700"><CircleCheck className="size-3" aria-hidden />Convertido</span>}
                           {l.conversao_ads_enviada && (
                             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-navy-700" title="Conversão enviada à Meta/Google">
@@ -275,10 +313,18 @@ export default function LeadsPorAdvogadoPage() {
                       </td>
                       {comAbas && aba === null && <td className="px-3 py-2.5 text-slate-600">{l.advogado_nome ?? "Sem responsável"}</td>}
                       <td className="px-3 py-2.5 text-right">
-                        <button type="button" onClick={() => setEditando(l)}
-                          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
-                          <Workflow className="size-3.5" aria-hidden /> Mudar etapa
-                        </button>
+                        <span className="inline-flex flex-wrap justify-end gap-1.5">
+                          <button type="button" onClick={() => setJornada(l.ficha_id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
+                            <Route className="size-3.5" aria-hidden /> Jornada
+                          </button>
+                          {podeEditar && (
+                            <button type="button" onClick={() => setEditando(l)}
+                              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 hover:bg-navy-50">
+                              <Workflow className="size-3.5" aria-hidden /> Mudar etapa
+                            </button>
+                          )}
+                        </span>
                       </td>
                     </tr>
                   );
@@ -291,12 +337,13 @@ export default function LeadsPorAdvogadoPage() {
         )}
       </section>
 
-      {novoAberto && (
+      {jornadaAberta && <JornadaLeadModal key={jornadaAberta} fichaId={jornadaAberta} onFechar={fecharJornada} />}
+      {novoAberto && podeEditar && (
         <NovoLeadModal equipe={equipe.length ? equipe : [{ id: perfil.id, nome: perfil.nome }]} podeEscolher={comAbas}
           advogadoInicial={aba} meuId={perfil.id} onFechar={() => setNovoAberto(false)}
           onCriado={() => { setNovoAberto(false); setAviso("Lead cadastrado."); recarregar(); }} />
       )}
-      {editando && (
+      {editando && podeEditar && (
         <MudarEtapaModal lead={editando} onFechar={() => setEditando(null)}
           onSalvo={() => { setEditando(null); setAviso("Etapa atualizada."); recarregar(); }} />
       )}

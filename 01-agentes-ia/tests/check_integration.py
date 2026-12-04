@@ -336,7 +336,9 @@ if shutil.which('node'):
                  # v14/v15: formulários (CAPI de site, planilha, wa.me), avisos de reunião e regras de grade/formulário no CRM.
                  str(FN/'_shared/formularios.test.ts'),str(FN/'_shared/seguranca-formularios.test.ts'),str(CLI/'tests/formularios-disponibilidade.test.mjs'),
                  # v16: regras da tela de leads por advogado.
-                 str(CLI/'tests/leads-advogados.test.mjs')]
+                 str(CLI/'tests/leads-advogados.test.mjs'),
+                 # v18: qualificação estruturada, aviso do lead ao advogado e regras da jornada no CRM.
+                 str(FN/'_shared/ficha-lead.test.ts'),str(CLI/'tests/qualificacao.test.mjs')]
     r=subprocess.run(['node','--test',*testes_node],capture_output=True,text=True,encoding='utf-8',timeout=300)
     assert r.returncode==0, 'testes das Edge Functions/CSV falharam:\n'+r.stdout[-2000:]+r.stderr[-1000:]
     edge_msg=[l for l in r.stdout.splitlines() if l.startswith('ℹ pass')]
@@ -519,7 +521,7 @@ for f in (CLI/'src').rglob('*.ts*'):
     assert not re.search(r'from\("dfu_(?!notas_internas")[a-z_]+"\)\s*\.(insert|upsert|update|delete)', f.read_text(encoding='utf-8')), f'escrita direta em dfu_* ({f.name})'
 leads_pg=(CLI/'src/app/painel/leads/page.tsx').read_text(encoding='utf-8')
 assert 'podeVerLeadsPorAdvogado(perfil.cargo)' in leads_pg and 'veEquipeNosLeads(perfil.cargo)' in leads_pg
-assert '"marketing_digital"' not in (CLI/'src/lib/leads-advogados-regras.ts').read_text(encoding='utf-8'), 'marketing digital não entra na tela de leads'
+# v18 (aprovado): marketing digital passa a ver a tela de leads, só leitura (conferido no bloco v18).
 
 # ===================== v17: "Novo atendimento" para todo advogado ativo =====================
 v17=(MIG/'20261203_v17_permissao_novo_atendimento_advogados.sql').read_text(encoding='utf-8')
@@ -532,6 +534,51 @@ assert "SECURITY DEFINER SET search_path = ''" in rpc17 and 'v_eu, ' in rpc17.sp
 assert "lower(auth.jwt() ->> 'email')" in v17_codigo.split('FUNCTION public.advogado_atual_id()')[1].split('$$;')[0], 'identidade pelo e-mail do JWT'
 assert 'UPDATE public.advogados SET ativo = true WHERE ativo IS NULL' in v17_codigo
 assert 'crm_sem_perfil' in (CLI/'src/lib/atendimento-manual.ts').read_text(encoding='utf-8')
+
+# ===================== v18: rastreamento ponta a ponta, qualificação estruturada e marketing =====================
+v18=(MIG/'20261204_v18_rastreamento_ponta_a_ponta.sql').read_text(encoding='utf-8')
+assert re.search(r'BEGIN\s*;',v18) and v18.count('$$') % 2 == 0 and v18.rstrip().endswith('COMMIT;'), 'v18: transação'
+v18_codigo=sem_comentarios(v18)
+assert 'DROP TABLE' not in v18_codigo.upper(), 'v18 não apaga tabela'
+for proibido in ('CREATE OR REPLACE FUNCTION public.pode_acessar_ficha', 'FUNCTION public.dfu_', 'auth.uid()', 'ultima_atribuicao =',
+                 'GRANT UPDATE', 'GRANT INSERT', 'CREATE POLICY "crm fichas'):
+    assert proibido not in v18_codigo, f'v18: {proibido}'
+# Marketing vê a jornada por função que filtra pelo cargo; nunca relato nem CPF; tabela crua continua fechada.
+rast=v18_codigo.split('CREATE FUNCTION public.crm_rastreamento_leads()')[1].split('$$;')[0]
+assert "SECURITY DEFINER SET search_path = ''" in rast and 'public.crm_cargo_atual()' in rast, 'jornada: cargo pelo JWT'
+assert 'resumo_fatos' not in rast and not re.search(r'\bcpf\b', rast), 'jornada sem relato nem CPF (LGPD/sigilo)'
+assert "WHEN eu.cargo = 'marketing_digital' THEN (f.advogado_id IS NULL OR adv.cargo IN ('advogado', 'socio', 'estagiario'))" in rast, 'marketing nunca vê ficha de desenvolvedor'
+assert 'ELSE public.crm_pode_acessar_ficha_id(f.id)' in rast and 'WHEN eu.cargo IS NULL THEN false' in rast, 'demais cargos: o que já veem; sem perfil: nada'
+assert v18_codigo.count('WITH (security_invoker = true)') == 3, 'views da jornada: security_invoker'
+assert 'vw_rastreamento_ponta_a_ponta, public.vw_marketing_leads_advogados,\n  public.vw_resumo_marketing_advogados FROM PUBLIC, anon' in v18_codigo
+assert 'REVOKE ALL ON FUNCTION public.crm_qualificacao_registrar(text, jsonb) FROM PUBLIC, anon, authenticated' in v18_codigo, 'registro do bot: só service_role'
+assert "public.crm_form_enviar(text, jsonb, text, jsonb) FROM PUBLIC, anon, authenticated" in v18_codigo, 'envio do formulário: só service_role'
+assert 'REVOKE ALL ON public.crm_templates_qualificacao FROM PUBLIC, anon, authenticated' in v18_codigo
+tpl18=v18.split('$fluxo$')[1]
+assert not re.search(r'R\$|%|garant|com certeza', tpl18, re.I), 'roteiro de qualificação sem valores nem promessa (OAB)'
+env18=v18_codigo.split('FUNCTION public.crm_form_enviar(p_sessao text, p_respostas jsonb, p_advogado_slug text, p_qualificacao jsonb)')[1].split('$$;')[0]
+assert "'notificar', CASE WHEN v_whats IS NOT NULL" in env18 and 'resumo' not in env18.split("'notificar'")[1], 'aviso ao advogado sem o relato'
+assert "a.cargo IN ('advogado', 'socio')" in env18, 'v18 mantém o link ?adv só de advogado ou sócio'
+# Edge: qualificação em lista fechada; aviso pelo buscarAds (allowlist, redirect error), sem relato.
+fl18=(FN/'_shared/ficha-lead.ts').read_text(encoding='utf-8')
+assert 'resumo_fatos' not in fl18 and 'export const CAMPOS_QUALIFICACAO' in fl18
+sfc18=(FN/'submeter-formulario-campanha/index.ts').read_text(encoding='utf-8')
+assert 'buscarAds(`https://graph.facebook.com/${versao}/${numero}/messages`' in sfc18 and 'WHATSAPP.test(a.whatsapp' in sfc18
+assert 'if (p.qualificacao) args.p_qualificacao = p.qualificacao' in sfc18, 'sem qualificação, mesma chamada da v16'
+campos_sql=re.findall(r"'([a-z_]+)'", v18_codigo.split('CONSTRAINT perguntas_campo_valido')[1].split(';')[0])
+campos_sql=[c for c in campos_sql if c not in ('nome', 'telefone')]
+campos_ts=re.findall(r'"([a-z_]+)"', fl18.split('export const CAMPOS_PERFIL')[1].split('] as const;\nexport type')[0])
+campos_crm=re.findall(r'"([a-z_]+)"', (CLI/'src/lib/qualificacao-regras.ts').read_text(encoding='utf-8').split('export const CAMPOS_QUALIFICACAO = [')[1].split('] as const')[0])
+assert sorted(campos_sql)==sorted(campos_ts)==sorted(campos_crm) and len(campos_crm)==15, 'campos de qualificação iguais no banco, na Edge e no CRM'
+# CRM: dados do link saem da URL antes do Pixel; marketing só lê; jornada só pela view.
+pub18=(CLI/'src/components/formularios/formulario-publico.tsx').read_text(encoding='utf-8')
+assert 'buscaSemQualificacao' in pub18 and pub18.index('window.history.replaceState') < pub18.index('carregarPixel(def.meta_pixel_id)'), 'qualificação sai da URL antes do Pixel'
+leads18=(CLI/'src/app/painel/leads/page.tsx').read_text(encoding='utf-8')
+assert 'podeEditarLeads(perfil.cargo)' in leads18 and '{podeEditar && (' in leads18 and 'JornadaLeadModal' in leads18
+regras18=(CLI/'src/lib/leads-advogados-regras.ts').read_text(encoding='utf-8')
+assert 'cargo !== "marketing_digital"' in regras18, 'marketing digital vê os leads, mas não cadastra nem muda etapa'
+rast_crm=(CLI/'src/lib/rastreamento.ts').read_text(encoding='utf-8')
+assert 'vw_rastreamento_ponta_a_ponta' in rast_crm and 'fichas_clientes' not in rast_crm and 'resumo_fatos' not in rast_crm
 
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')

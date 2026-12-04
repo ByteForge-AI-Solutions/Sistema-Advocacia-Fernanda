@@ -10,7 +10,10 @@
  * - linhaPlanilha: nome, telefone, status, formulário e UTMs. As respostas não vão (podem trazer
  *   relato do caso).
  * - linkWhatsapp: wa.me com a mensagem do formulário ({nome}, {ref}).
+ * - enviar (v18): "qualificacao" (objeto) ou os mesmos campos soltos no corpo (idade, razao_social...),
+ *   só da lista fechada de ficha-lead.ts. O banco normaliza de novo.
  */
+import { CAMPOS_QUALIFICACAO, validarQualificacao } from "./ficha-lead.ts";
 
 export const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const SESSAO = /^[A-Za-z0-9_-]{32,64}$/;
@@ -22,7 +25,8 @@ export type PedidoFormulario =
   | { acao: "carregar"; slug: string }
   | { acao: "visita"; slug: string; sessao: string; origem: Record<string, string> }
   | { acao: "progresso"; sessao: string; etapa: number }
-  | { acao: "enviar"; sessao: string; respostas: Record<string, string>; fbp: string | null; adv: string | null };
+  | { acao: "enviar"; sessao: string; respostas: Record<string, string>; fbp: string | null; adv: string | null;
+      qualificacao: Record<string, string> | null };
 
 /** Slug do advogado do link individual (?adv=): mesmo formato do CHECK de advogados.slug. */
 export function slugAdvogadoValido(v: unknown): v is string {
@@ -54,7 +58,9 @@ export function validarPedidoFormulario(corpo: unknown): PedidoFormulario | { er
         ? { acao: "progresso", sessao: c.sessao as string, etapa: c.etapa as number }
         : { erro: "Pedido inválido." };
     case "enviar": {
-      if (!so(c, ["acao", "sessao", "respostas", "fbp", "adv", "advogado_slug"]) || !sessaoOk) return { erro: "Pedido inválido." };
+      if (!so(c, ["acao", "sessao", "respostas", "fbp", "adv", "advogado_slug", "qualificacao", ...CAMPOS_QUALIFICACAO]) || !sessaoOk) {
+        return { erro: "Pedido inválido." };
+      }
       const advBruto = c.adv ?? c.advogado_slug ?? null;
       if (advBruto !== null && !slugAdvogadoValido(advBruto)) return { erro: "Link do advogado inválido." };
       const r = c.respostas;
@@ -67,7 +73,13 @@ export function validarPedidoFormulario(corpo: unknown): PedidoFormulario | { er
         respostas[k] = v;
       }
       const fbp = typeof c.fbp === "string" && /^fb\.[0-9]\.[0-9]{10,16}\.[0-9]{5,25}$/.test(c.fbp) ? c.fbp : null;
-      return { acao: "enviar", sessao: c.sessao as string, respostas, fbp, adv: advBruto };
+      // v18: campos soltos (idade, razao_social...) entram no mesmo objeto; o objeto "qualificacao" vence.
+      const soltos = Object.fromEntries(CAMPOS_QUALIFICACAO.filter((k) => k in c).map((k) => [k, c[k]]));
+      const obj = c.qualificacao ?? null;
+      if (obj !== null && (typeof obj !== "object" || Array.isArray(obj))) return { erro: "Qualificação inválida." };
+      const q = validarQualificacao({ ...soltos, ...((obj as Record<string, unknown> | null) ?? {}) });
+      if (q && "erro" in q) return { erro: q.erro };
+      return { acao: "enviar", sessao: c.sessao as string, respostas, fbp, adv: advBruto, qualificacao: q };
     }
     default:
       return { erro: "Ação desconhecida." };

@@ -14,8 +14,10 @@ import {
   Pencil,
   Wallet,
   Phone,
+  Route,
   UserRoundCheck,
 } from "lucide-react";
+import { JornadaLeadModal } from "@/components/leads/jornada-lead-modal";
 import { EditarLeadModal } from "@/components/fichas/editar-lead-modal";
 import { FichaClienteModal } from "@/components/clientes/ficha-cliente-modal";
 import type { Advogado } from "@/lib/advogados";
@@ -98,6 +100,7 @@ export function FichaCard({
   const [erroAssumir, setErroAssumir] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
   const [clienteAberto, setClienteAberto] = useState(false);
+  const [jornadaAberta, setJornadaAberta] = useState(false);
   // Calculado uma vez na montagem: evita relógio na renderização (a fila recarrega a cada ação).
   const [parado] = useState(() => (ficha.funil.disponivel ? horasAlemDoLimite(ficha.funil) : 0));
   const semResponsavel = ficha.advogado_id === null;
@@ -330,6 +333,17 @@ export function FichaCard({
               Editar lead
             </button>
           )}
+          {perfil && (
+            <button
+              type="button"
+              onClick={() => setJornadaAberta(true)}
+              title="Origem, perfil, qualificação e conversão (v18)"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 sm:min-h-0 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-200 transition hover:bg-navy-50"
+            >
+              <Route className="size-3.5" aria-hidden />
+              Jornada
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setDocumentosAberto(true)}
@@ -340,6 +354,7 @@ export function FichaCard({
           </button>
         </footer>
         {documentosAberto && <GerarDocumentosModal fichaId={ficha.id} onFechar={() => setDocumentosAberto(false)} />}
+        {jornadaAberta && <JornadaLeadModal fichaId={ficha.id} onFechar={() => setJornadaAberta(false)} />}
         {clienteAberto && perfil && (
           <FichaClienteModal
             ficha={{ id: ficha.id, nome_cliente: ficha.nome_cliente, advogado_id: ficha.advogado_id }}

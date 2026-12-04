@@ -6,6 +6,7 @@ import {
   formatarTelefoneLead,
   linkIndividual,
   paraRpcLead,
+  podeEditarLeads,
   podeVerLeadsPorAdvogado,
   taxaConversao,
   telefoneLead,
@@ -13,10 +14,13 @@ import {
   veEquipeNosLeads,
 } from "../src/lib/leads-advogados-regras.ts";
 
-test("Acesso: sócio e desenvolvedor com abas; advogado só os dele; marketing e estagiário fora", () => {
+test("Acesso: sócio, desenvolvedor e marketing com abas; advogado só os dele; marketing só lê; estagiário fora", () => {
   assert.ok(podeVerLeadsPorAdvogado("socio") && podeVerLeadsPorAdvogado("advogado") && podeVerLeadsPorAdvogado("desenvolvedor"));
-  assert.ok(!podeVerLeadsPorAdvogado("marketing_digital") && !podeVerLeadsPorAdvogado("estagiario"));
-  assert.ok(veEquipeNosLeads("socio") && veEquipeNosLeads("desenvolvedor") && !veEquipeNosLeads("advogado"));
+  // v18: o marketing audita a jornada (as views não trazem relato nem CPF), sem cadastrar nem mudar etapa.
+  assert.ok(podeVerLeadsPorAdvogado("marketing_digital") && !podeVerLeadsPorAdvogado("estagiario"));
+  assert.ok(veEquipeNosLeads("socio") && veEquipeNosLeads("desenvolvedor") && veEquipeNosLeads("marketing_digital") && !veEquipeNosLeads("advogado"));
+  assert.ok(podeEditarLeads("socio") && podeEditarLeads("advogado") && podeEditarLeads("desenvolvedor"));
+  assert.ok(!podeEditarLeads("marketing_digital") && !podeEditarLeads("estagiario") && !podeEditarLeads(""));
 });
 
 const BASE = { nome: "Maria Lead", telefone: "(66) 98111-2233", area: "tributario", tipoCaso: "", canal: "indicacao", campanha: "", advogadoId: null };

@@ -139,6 +139,62 @@ test("formulário: link individual do advogado (corpo ou ?adv=) vai ao banco; fo
   assert.equal(saidas.length, 0, "slug inválido nem chega ao banco");
 });
 
+test("formulário (v18): qualificação vai ao banco como p_qualificacao; campo fora da lista = 400 sem banco; sem ela, 3 argumentos", async () => {
+  const corpoRpc = () => JSON.parse(String(saidas.find((s) => s.url.endsWith("/rpc/crm_form_enviar"))!.init.body));
+  rotas = [rpc("crm_form_enviar", json(200, { ok: true, status: "desqualificado", repetido: false, redirecionar: false, mensagem: "x", capi: null, sheets_url: null }))];
+  saidas.length = 0;
+  await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" }, idade: 45, razao_social: "Empresa Teste Ltda",
+    qualificacao: { numero_processo: "0001234-56.2023.4.03.6100", melhor_horario: "Manhã" } }, { "cf-connecting-ip": "198.51.100.80" });
+  assert.deepEqual(corpoRpc().p_qualificacao,
+    { idade: "45", razao_social: "Empresa Teste Ltda", numero_processo: "0001234-56.2023.4.03.6100", melhor_horario: "Manhã" });
+  saidas.length = 0;
+  await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" } }, { "cf-connecting-ip": "198.51.100.81" });
+  assert.ok(!("p_qualificacao" in corpoRpc()), "sem qualificação: mesma chamada da v16 (banco ainda sem a v18 continua funcionando)");
+  for (const [i, ruim] of [{ qualificacao: { relato: "x" } }, { qualificacao: { tribunal: "<script>" } }, { qualificacao: ["x"] }, { cpf: "52998224725" }].entries()) {
+    saidas.length = 0;
+    const r = await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" }, ...ruim }, { "cf-connecting-ip": `198.51.100.${90 + i}` });
+    assert.equal(r.status, 400, JSON.stringify(ruim));
+    assert.equal(saidas.length, 0, "pedido com qualificação inválida nem chega ao banco");
+  }
+});
+
+test("formulário (v18): ficha nova com responsável → resumo no WhatsApp do advogado; sem relato; resposta ao lead não muda", async () => {
+  const notificar = {
+    ficha_id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b", whatsapp: "5566991110000", area: "tributario", formulario: "Diagnóstico de dívida",
+    qualificacao: { idade: 45, razao_social: "Empresa Teste Ltda", eh_responsavel: "sim", melhor_horario: "manha", numero_processo: "0001234-56.2023.4.03.6100" },
+    status_qualificacao: "qualificado", canal: "meta_ads", campanha: "camp-x", fonte: "facebook",
+  };
+  rotas = [
+    rpc("crm_form_enviar", json(200, { ...ENVIO_QUALIFICADO, capi: null, sheets_url: null, status_qualificacao: "qualificado", notificar })),
+    (u) => (u.startsWith("https://graph.facebook.com/") ? json(200, { messages: [{ id: "wamid.x" }] }) : undefined),
+  ];
+  saidas.length = 0;
+  const r = await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria Lead" } }, { "cf-connecting-ip": "198.51.100.85" });
+  assert.equal(r.status, 200);
+  const texto = await r.text();
+  assert.ok(!texto.includes("5566991110000") && !texto.includes(notificar.ficha_id), "WhatsApp do advogado e id da ficha não voltam ao navegador");
+  const zap = saidas.find((s) => s.url.startsWith("https://graph.facebook.com/"))!;
+  assert.equal(zap.url, "https://graph.facebook.com/v23.0/123456789012345/messages");
+  assert.equal(zap.init.redirect, "error");
+  assert.equal((zap.init.headers as Record<string, string>).Authorization, "Bearer token-whatsapp-ficticio");
+  const corpo = JSON.parse(String(zap.init.body));
+  assert.equal(corpo.to, "5566991110000");
+  for (const trecho of ["Maria Lead", "https://wa.me/5566998765432", "45 anos", "Empresa Teste Ltda", "Qualificado", "melhor horário: manhã",
+    "Meta Ads", "campanha camp-x", `https://crm.exemplo.com.br/painel/leads?ficha=${notificar.ficha_id}`]) {
+    assert.ok(corpo.text.body.includes(trecho), trecho);
+  }
+  assert.ok(!/Relato|resumo/i.test(corpo.text.body), "relato do caso não vai para o WhatsApp");
+  assert.deepEqual([...new Set(saidas.map((s) => new URL(s.url).hostname))].sort(), ["graph.facebook.com", "projeto-teste.supabase.co"]);
+
+  // Número fora do formato, ou sem notificar (ficha sem responsável / reaproveitada): nenhum envio.
+  for (const [i, n] of [{ ...notificar, whatsapp: "123" }, null].entries()) {
+    rotas = [rpc("crm_form_enviar", json(200, { ...ENVIO_QUALIFICADO, capi: null, sheets_url: null, notificar: n }))];
+    saidas.length = 0;
+    assert.equal((await post({ acao: "enviar", sessao: SESSAO, respostas: { [PERG]: "Maria" } }, { "cf-connecting-ip": `198.51.100.${86 + i}` })).status, 200);
+    assert.deepEqual(saidas.map((s) => new URL(s.url).hostname), ["projeto-teste.supabase.co"]);
+  }
+});
+
 test("formulário: planilha fora do Apps Script nunca é chamada (anti-SSRF), mesmo se vier do banco", async () => {
   rotas = [
     rpc("crm_form_enviar", json(200, { ...ENVIO_QUALIFICADO, capi: null, sheets_url: "http://169.254.169.254/latest/meta-data" })),
