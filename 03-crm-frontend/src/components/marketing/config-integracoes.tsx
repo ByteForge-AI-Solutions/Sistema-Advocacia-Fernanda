@@ -173,7 +173,7 @@ export function ConfigIntegracoes({ onAviso }: { onAviso: (m: string) => void })
         {conexao && !conexao.agendadorConfigurado && (
           <p className="mt-3 flex items-start gap-2 text-xs text-amber-800">
             <KeyRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            O envio automático precisa do secret ADS_DISPARO_TOKEN e de um agendamento (cron). Até lá, use &quot;Processar agora&quot;.
+            O envio automático precisa do secret ADS_DISPARO_TOKEN (32 caracteres ou mais) e de um agendamento (cron). Até lá, use &quot;Processar agora&quot;.
           </p>
         )}
       </div>

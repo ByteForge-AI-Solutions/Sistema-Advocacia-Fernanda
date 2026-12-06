@@ -12,7 +12,7 @@
  * Implante sem o verify_jwt do gateway (a função confere sozinha):
  *   supabase functions deploy disparar-conversao-ads --no-verify-jwt
  *
- * Secrets: ADS_DISPARO_TOKEN; META_CAPI_ACCESS_TOKEN (+ META_GRAPH_VERSION, META_TEST_EVENT_CODE
+ * Secrets: ADS_DISPARO_TOKEN (32+ caracteres; mais curto, o agendador é recusado); META_CAPI_ACCESS_TOKEN (+ META_GRAPH_VERSION, META_TEST_EVENT_CODE
  * opcionais); GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET,
  * GOOGLE_ADS_REFRESH_TOKEN, GOOGLE_ADS_API_VERSION (+ GOOGLE_ADS_LOGIN_CUSTOMER_ID opcional).
  * Plataforma sem secret ou desligada na tela: o evento vira 'ignorado_sem_configuracao' e pode
@@ -49,8 +49,10 @@ const SECRETS_GOOGLE = ["GOOGLE_ADS_DEVELOPER_TOKEN", "GOOGLE_ADS_CLIENT_ID", "G
 function env(chave: string): string {
   return Deno.env.get(chave)?.trim() || "";
 }
+/** v21: token interno curto não vale (configuração fraca = agendador recusado). Gere com `openssl rand -hex 32`. */
+const MIN_TOKEN = 32;
 function fixedTimeEquals(a: string, b: string): boolean {
-  if (!a || !b || a.length !== b.length) return false;
+  if (!a || !b || b.length < MIN_TOKEN || a.length !== b.length) return false;
   let x = 0;
   for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return x === 0;
@@ -272,7 +274,7 @@ async function status(): Promise<Record<string, unknown>> {
       idsConfigurados: !!(cfg?.google_customer_id && cfg?.google_conversion_action_id),
       secretsFaltando: faltando(SECRETS_GOOGLE),
     },
-    agendadorConfigurado: !!env("ADS_DISPARO_TOKEN"),
+    agendadorConfigurado: env("ADS_DISPARO_TOKEN").length >= MIN_TOKEN,
     enviarValor: !!cfg?.enviar_valor,
   };
 }

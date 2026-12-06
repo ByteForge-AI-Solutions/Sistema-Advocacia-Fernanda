@@ -211,6 +211,24 @@ test("disparo: sem token nem sessão 401; token errado 401→429; token certo pa
   assert.equal(r.status, 200, "agendador legítimo não é barrado pelo IP forjado");
 });
 
+test("disparo (v21): ADS_DISPARO_TOKEN curto não autentica o agendador e o status avisa que não está configurado", async () => {
+  const salvo = ENV.ADS_DISPARO_TOKEN;
+  try {
+    for (const fraco of ["123", "token-curto-de-31-caracteres-xx"]) {
+      ENV.ADS_DISPARO_TOKEN = fraco;
+      rotasDisparo();
+      const r = await postDisparo({ acao: "processar" }, { "x-disparo-token": fraco, "cf-connecting-ip": "203.0.113.95" });
+      assert.equal(r.status, 401, `token fraco aceito: ${fraco}`);
+    }
+    rotasDisparo({ cargo: "socio", id: "cccccccc-0000-4000-8000-000000000009" });
+    const j = (await (await postDisparo({ acao: "status" }, { authorization: "Bearer jwt", "cf-connecting-ip": "203.0.113.96" })).json()) as
+      { agendadorConfigurado: boolean };
+    assert.equal(j.agendadorConfigurado, false, "token curto aparece como não configurado na tela");
+  } finally {
+    ENV.ADS_DISPARO_TOKEN = salvo;
+  }
+});
+
 test("disparo: advogado/estagiário/desenvolvedor 403; marketing e sócio veem o status sem nenhum valor de segredo", async () => {
   for (const cargo of ["advogado", "estagiario", "desenvolvedor"]) {
     rotasDisparo({ cargo });

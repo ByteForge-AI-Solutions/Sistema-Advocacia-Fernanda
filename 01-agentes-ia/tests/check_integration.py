@@ -692,6 +692,13 @@ assert 'public.crm_documento_no_texto(v)' in v21_codigo.split('FUNCTION public.c
 assert '20261206_v21_hardening_seguranca.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v21 na lista MIGRACOES'
 ntf=(ROOT/'02-backend-integracao/supabase/functions/notificar-reuniao-advogado/index.ts').read_text(encoding='utf-8')
 assert 'b.length < MIN_TOKEN' in ntf and 'const MIN_TOKEN = 32' in ntf, 'aviso de reunião: token curto não autentica'
+dsp=(ROOT/'02-backend-integracao/supabase/functions/disparar-conversao-ads/index.ts').read_text(encoding='utf-8')
+assert 'b.length < MIN_TOKEN' in dsp and 'const MIN_TOKEN = 32' in dsp, 'disparo de conversões: ADS_DISPARO_TOKEN curto não autentica'
+skill=(ROOT/'.claude/skills/appsec-juridico/SKILL.md').read_text(encoding='utf-8')
+for item in ('5.1 Ver não é editar', '5.2 Sem edição de tarefa de outra carteira', '5.3 CPF/CNPJ com dígitos verificadores',
+             '5.4 Diagnóstico e prioridade nunca vêm do link', '5.5 Tokens internos com no mínimo 32 caracteres',
+             'NOTIFICACOES_TOKEN', 'ADS_DISPARO_TOKEN', 'crm_kanban_pode_editar', 'crm_documento_valido'):
+    assert item in skill, f'skill appsec-juridico: verificação permanente ausente ({item})'
 
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
