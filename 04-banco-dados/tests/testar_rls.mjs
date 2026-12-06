@@ -385,7 +385,9 @@ const LIBERADAS_MKT = new Set(["advogados", "dfu_feriados", "crm_atribuicao_lead
   // v14: o construtor de formulários é do marketing (respostas ficam de fora: só sócio).
   "crm_formularios", "crm_formulario_perguntas", "crm_formulario_regras_qualificacao",
   // v18: jornada dos leads (sem relato nem CPF; seção 8k confere as colunas) e roteiros de qualificação.
-  "vw_rastreamento_ponta_a_ponta", "vw_marketing_leads_advogados", "vw_resumo_marketing_advogados", "crm_templates_qualificacao"]);
+  "vw_rastreamento_ponta_a_ponta", "vw_marketing_leads_advogados", "vw_resumo_marketing_advogados", "crm_templates_qualificacao",
+  // v20: quadro comercial do Kanban em modo auditoria (sem relato, CPF, próxima ação nem valor; seção 8m confere).
+  "vw_kanban_comercial_leitura"]);
 const objetosPublic = (await db.query(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v')`)).rows.map((r) => r.relname);
 const vazou = [];
@@ -1231,6 +1233,158 @@ ok(linhaD.qualificacao_dados?.classificacao_diagnostico === "Alta Prioridade •
 ok(/permission denied/i.test((await como("caio", "UPDATE fichas_clientes SET qualificacao_dados = '{\"situacao_divida\": \"bloqueio_penhora\"}' WHERE id = $1", [f.caio])).erro ?? ""),
   "O CRM não grava o diagnóstico direto na ficha (fora do GRANT de UPDATE)");
 
+console.log("\n8m. Kanban estilo Projuris (v20): mover card, checklist, histórico e isolamento por cargo");
+const aplicarV20 = () => db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261205_v20_kanban_projuris.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+const reV20 = await aplicarV20();
+ok(reV20 === null, "v20 é reaplicável" + (reV20 ? " — " + reV20 : ""));
+const fichaK = async (fid) => (await db.query("SELECT etapa_funil, status_atendimento, motivo_perda, proxima_acao, proxima_acao_em FROM fichas_clientes WHERE id = $1", [fid])).rows[0];
+const negado = (r) => r.erro !== null && /permission denied/i.test(r.erro);
+const um = async (quem, sql, params = []) => { const r = await como(quem, sql, params); return { ...r, v: r.rows[0] ? Object.values(r.rows[0])[0] : null }; };
+
+// Mover ficha: troca a etapa real e grava a movimentação com o nome do autor.
+const origemK = (await fichaK(f.caio)).etapa_funil;
+const destinoK = origemK === "em_conversa" ? "proposta" : "em_conversa";
+const mvK = await como("caio", "SELECT crm_kanban_mover_card('ficha', $1, $2) AS r", [f.caio, destinoK]);
+const depoisK = await fichaK(f.caio);
+const logK = (await db.query("SELECT autor_id, texto, coluna_origem, coluna_destino FROM crm_kanban_comentarios WHERE entidade_tipo = 'ficha' AND entidade_id = $1 AND tipo = 'movimentacao' ORDER BY created_at DESC LIMIT 1", [f.caio])).rows[0] ?? {};
+ok(mvK.erro === null && depoisK.etapa_funil === destinoK && depoisK.status_atendimento === "em_analise" && depoisK.proxima_acao && depoisK.proxima_acao_em,
+  "Mover card atualiza fichas_clientes.etapa_funil (o gatilho sincroniza o status; lead ativo mantém próxima ação)" + (mvK.erro ? " — " + mvK.erro : ""));
+ok(logK.autor_id === adv.caio && logK.coluna_origem === origemK && logK.coluna_destino === destinoK && /^Caio Pereira Melo moveu de ".+" para ".+"\.$/.test(logK.texto ?? ""),
+  "Movimentação registrada automaticamente: autor (JWT), origem, destino e texto com o nome");
+ok((await como("caio", "SELECT id FROM crm_kanban_comentarios WHERE entidade_id = $1", [f.caio])).rows.length >= 1
+  && (await como("karolina", "SELECT id FROM crm_kanban_comentarios WHERE entidade_id = $1", [f.caio])).rows.length === 0,
+  "Histórico da ficha: Caio lê; Karolina (outra carteira) não");
+const mvAlheio = await como("caio", "SELECT crm_kanban_mover_card('ficha', $1, 'proposta') AS r", [f.karol]);
+ok(mvAlheio.erro !== null && (await fichaK(f.karol)).etapa_funil !== "proposta", "Caio não move a ficha da Karolina (IDOR)");
+ok((await como("caio", "SELECT crm_kanban_mover_card('ficha', $1, 'coluna_falsa')", [f.caio])).erro !== null, "Coluna de destino fora da lista é recusada");
+ok(/motivo de perda/i.test((await como("caio", "SELECT crm_kanban_mover_card('ficha', $1, 'perdido')", [f.caio])).erro ?? ""), "'Perdido' sem motivo é recusado");
+await como("caio", "SELECT crm_kanban_mover_card('ficha', $1, 'perdido', 'preco')", [f.caio]);
+const perdidoK = await fichaK(f.caio);
+await como("caio", "SELECT crm_kanban_mover_card('ficha', $1, 'em_conversa')", [f.caio]);
+const voltouK = await fichaK(f.caio);
+ok(perdidoK.etapa_funil === "perdido" && perdidoK.motivo_perda === "preco" && perdidoK.status_atendimento === "finalizado"
+  && voltouK.etapa_funil === "em_conversa" && voltouK.motivo_perda === null && voltouK.proxima_acao,
+  "'Perdido' com motivo grava o motivo; ao voltar, o motivo é limpo e a próxima ação continua");
+
+// Escrita direta nas tabelas: ninguém (só as RPCs). Histórico não se forja nem se apaga.
+ok(negado(await como("caio", "INSERT INTO crm_kanban_comentarios (entidade_tipo, entidade_id, autor_id, tipo, texto) VALUES ('ficha', $1, $2, 'movimentacao', 'forjado')", [f.caio, adv.fernanda]))
+  && negado(await como("caio", "DELETE FROM crm_kanban_comentarios WHERE entidade_id = $1", [f.caio]))
+  && negado(await como("caio", "INSERT INTO crm_kanban_tarefas (titulo) VALUES ('direto')"))
+  && negado(await como("fernanda", "UPDATE crm_kanban_checklists SET concluido = true")),
+  "Sem INSERT/UPDATE/DELETE direto nas tabelas do Kanban (movimentação não se forja; autor vem do JWT)");
+
+// Tarefas: visibilidade pela equipe responsável.
+const tC = await um("caio", "SELECT crm_kanban_tarefa_criar('Elaborar embargos', 'Garantia já feita', 'tributario', 'triagem', 'alta', now() + interval '2 days', '00012345620234036100', $1) AS id", [f.caio]);
+const tCaio = tC.v;
+const linhaT = (await db.query("SELECT advogado_id, criado_por, is_teste, numero_processo, coluna FROM crm_kanban_tarefas WHERE id = $1", [tCaio])).rows[0] ?? {};
+ok(tC.erro === null && linhaT.advogado_id === adv.caio && linhaT.criado_por === adv.caio && linhaT.is_teste === false
+  && linhaT.numero_processo === "0001234-56.2023.4.03.6100" && linhaT.coluna === "triagem",
+  "Caio cria tarefa: responsável e autoria pelo JWT, processo no padrão CNJ" + (tC.erro ? " — " + tC.erro : ""));
+const veT = async (quem, tid) => (await como(quem, "SELECT id FROM vw_kanban_tarefas WHERE id = $1", [tid])).rows.length === 1;
+ok(await veT("caio", tCaio) && await veT("fernanda", tCaio) && !(await veT("karolina", tCaio)) && !(await veT("ana", tCaio))
+  && !(await veT("dev", tCaio)) && !(await veT("mkt", tCaio)),
+  "Tarefa do Caio: Caio e a sócia veem; Karolina, Ana, desenvolvedor e marketing não");
+ok(/atribuir/i.test((await como("caio", "SELECT crm_kanban_tarefa_atualizar($1, $2::jsonb)", [tCaio, JSON.stringify({ advogado_id: adv.karolina })])).erro ?? ""),
+  "Titular não repassa tarefa para outro titular (só para os próprios estagiários)");
+ok((await como("caio", "SELECT crm_kanban_tarefa_criar('Ficha alheia', NULL, 'trabalhista', 'triagem', 'media', NULL, NULL, $1)", [f.karol])).erro !== null,
+  "Não liga tarefa a ficha que não enxerga");
+const upT = await como("fernanda", "SELECT crm_kanban_tarefa_atualizar($1, $2::jsonb)", [tCaio, JSON.stringify({ advogado_id: adv.karolina, prioridade: "baixa" })]);
+ok(upT.erro === null && await veT("karolina", tCaio)
+  && (await db.query("SELECT texto FROM crm_kanban_comentarios WHERE entidade_id = $1 ORDER BY created_at DESC LIMIT 1", [tCaio])).rows[0]?.texto?.includes("responsável"),
+  "Sócia delega a tarefa para outra titular (que passa a ver) e a alteração entra no histórico" + (upT.erro ? " — " + upT.erro : ""));
+ok((await como("caio", "SELECT crm_kanban_tarefa_atualizar($1, '{\"coluna\": \"concluido\"}'::jsonb)", [tCaio])).erro !== null, "Coluna só muda por crm_kanban_mover_card (campo fora da lista)");
+const mvT = await como("karolina", "SELECT crm_kanban_mover_card('tarefa', $1, 'revisao')", [tCaio]);
+ok(mvT.erro === null && (await db.query("SELECT coluna FROM crm_kanban_tarefas WHERE id = $1", [tCaio])).rows[0]?.coluna === "revisao",
+  "Mover tarefa troca a coluna da esteira");
+const tAna = (await um("ana", "SELECT crm_kanban_tarefa_criar('Organizar documentos', NULL, 'trabalhista') AS id")).v;
+ok(tAna && await veT("ana", tAna) && await veT("fernanda", tAna) && !(await veT("caio", tAna))
+  && (await como("ana", "SELECT crm_kanban_tarefa_criar('Para o Caio', NULL, 'trabalhista', 'triagem', 'media', NULL, NULL, NULL, $1)", [adv.caio])).erro !== null,
+  "Estagiária cria tarefa só para si; a supervisora vê; outro titular não");
+
+// Checklist e comentários.
+const itemK = (await um("caio", "SELECT crm_kanban_checklist_salvar('ficha', $1, NULL, 'Pedir procuração') AS id", [f.caio])).v;
+await como("caio", "SELECT crm_kanban_checklist_salvar('ficha', $1, $2, NULL, true)", [f.caio, itemK]);
+const itemRow = (await db.query("SELECT concluido, concluido_por, concluido_em, criado_por FROM crm_kanban_checklists WHERE id = $1", [itemK])).rows[0] ?? {};
+ok(itemK && itemRow.concluido === true && itemRow.concluido_por === adv.caio && itemRow.concluido_em && itemRow.criado_por === adv.caio,
+  "Checklist: adicionar e marcar (quem concluiu e quando, pelo JWT)");
+ok((await como("karolina", "SELECT crm_kanban_checklist_salvar('ficha', $1, NULL, 'Invasão')", [f.caio])).erro !== null
+  && (await como("karolina", "SELECT id FROM crm_kanban_checklists WHERE entidade_id = $1", [f.caio])).rows.length === 0,
+  "Karolina não lê nem altera o checklist da ficha do Caio");
+const linhaCom = (await como("caio", "SELECT checklist_total, checklist_feitos FROM vw_kanban_comercial_leitura WHERE ficha_id = $1", [f.caio])).rows[0] ?? {};
+ok(Number(linhaCom.checklist_total) === 1 && Number(linhaCom.checklist_feitos) === 1, "Quadro comercial traz o contador do checklist (concluídos/total)");
+await como("caio", "SELECT crm_kanban_checklist_salvar('ficha', $1, $2, NULL, NULL, true)", [f.caio, itemK]);
+ok((await db.query("SELECT count(*)::int AS n FROM crm_kanban_checklists WHERE id = $1", [itemK])).rows[0].n === 0, "Checklist: excluir item");
+const comK = await como("caio", "SELECT crm_kanban_comentario_criar('ficha', $1, 'Cliente pediu retorno amanhã') AS id", [f.caio]);
+ok(comK.erro === null && (await db.query("SELECT autor_id, tipo FROM crm_kanban_comentarios WHERE id = $1", [comK.rows[0]?.id])).rows[0]?.autor_id === adv.caio,
+  "Comentário interno com autor pelo JWT");
+ok(/CPF\/CNPJ/.test((await como("caio", "SELECT crm_kanban_comentario_criar('ficha', $1, 'CPF 529.982.247-25')", [f.caio])).erro ?? "")
+  && /CPF\/CNPJ/.test((await como("caio", "SELECT crm_kanban_checklist_salvar('ficha', $1, NULL, 'CNPJ 11.222.333/0001-81')", [f.caio])).erro ?? ""),
+  "CPF/CNPJ em comentário ou checklist é recusado (LGPD)");
+
+// Marketing digital: só a view comercial, só leitura.
+const FORA_JANELA = "etapa_funil NOT IN ('encerrado', 'perdido', 'sem_resposta') OR coalesce(etapa_desde, created_at) > now() - interval '90 days'";
+const mktErros = await Promise.all([
+  como("mkt", "SELECT crm_kanban_mover_card('ficha', $1, 'proposta')", [f.caio]),
+  como("mkt", "SELECT crm_kanban_tarefa_criar('Tarefa do marketing')"),
+  como("mkt", "SELECT crm_kanban_checklist_salvar('ficha', $1, NULL, 'Item')", [f.caio]),
+  como("mkt", "SELECT crm_kanban_comentario_criar('ficha', $1, 'Oi')", [f.caio]),
+]);
+ok(mktErros.every((r) => /só leitura/i.test(r.erro ?? "")) && (await fichaK(f.caio)).etapa_funil === "em_conversa",
+  "Marketing não move card nem cria tarefa, checklist ou comentário (RPC recusa o cargo)");
+ok(negado(await como("mkt", "INSERT INTO crm_kanban_comentarios (entidade_tipo, entidade_id, texto) VALUES ('ficha', $1, 'x')", [f.caio]))
+  && (await como("mkt", "SELECT id FROM crm_kanban_tarefas")).rows.length === 0
+  && (await como("mkt", "SELECT id FROM crm_kanban_checklists")).rows.length === 0
+  && (await como("mkt", "SELECT id FROM crm_kanban_comentarios")).rows.length === 0
+  && (await como("mkt", "SELECT id FROM vw_kanban_tarefas")).rows.length === 0,
+  "Marketing não lê tarefas, checklists nem comentários (e não escreve direto)");
+const realK = new Set((await db.query(`SELECT f.id FROM fichas_clientes f LEFT JOIN advogados r ON r.id = f.advogado_id
+  WHERE (f.advogado_id IS NULL OR r.cargo IN ('advogado', 'socio', 'estagiario'))
+    AND (f.etapa_funil NOT IN ('encerrado', 'perdido', 'sem_resposta') OR coalesce(f.etapa_desde, f.created_at) > now() - interval '90 days')`)).rows.map((r) => r.id));
+const comMkt = await como("mkt", "SELECT * FROM vw_kanban_comercial_leitura");
+ok(iguais(ids({ rows: comMkt.rows.map((r) => ({ id: r.ficha_id })) }), realK) && !comMkt.rows.some((r) => r.ficha_id === f.dev)
+  && comMkt.rows.every((r) => r.proxima_acao === null && r.valor_contratado === null),
+  "Marketing lê o quadro comercial da equipe real (nunca o de teste), sem próxima ação nem valor");
+const colsK = (await db.query("SELECT string_agg(column_name, ',') AS c FROM information_schema.columns WHERE table_name = 'vw_kanban_comercial_leitura'")).rows[0].c;
+ok(!/resumo_fatos|cpf|documento|historico/.test(colsK), "View comercial sem relato, CPF nem conversa (LGPD)");
+for (const quem of ["fernanda", "caio", "karolina", "ana", "dev"]) {
+  const viaView = new Set((await como(quem, "SELECT ficha_id AS id FROM vw_kanban_comercial_leitura")).rows.map((r) => r.id));
+  ok(iguais(viaView, ids(await como(quem, "SELECT id FROM fichas_clientes WHERE " + FORA_JANELA))), quem + ": o quadro comercial mostra exatamente as fichas que já vê");
+}
+ok(Number((await como("caio", "SELECT valor_contratado FROM vw_kanban_comercial_leitura WHERE ficha_id = $1", [f.caio])).rows[0]?.valor_contratado) === 3000,
+  "Quem vê a ficha vê o valor contratado (honorários/êxito) no card");
+
+// Desenvolvedor: só registros de teste.
+const tDev = (await um("dev", "SELECT crm_kanban_tarefa_criar('Teste do dev', NULL, 'civil', 'triagem', 'media', NULL, NULL, $1) AS id", [f.dev])).v;
+const linhaDev = (await db.query("SELECT is_teste, advogado_id FROM crm_kanban_tarefas WHERE id = $1", [tDev])).rows[0] ?? {};
+ok(tDev && linhaDev.is_teste === true && linhaDev.advogado_id === adv.dev && await veT("dev", tDev) && !(await veT("fernanda", tDev)) && !(await veT("caio", tDev)),
+  "Tarefa do desenvolvedor nasce como teste e a equipe real não vê (nem a sócia)");
+ok((await como("dev", "SELECT id FROM vw_kanban_tarefas")).rows.every((r) => r.id === tDev), "Desenvolvedor vê só as próprias tarefas de teste");
+ok((await como("dev", "SELECT crm_kanban_mover_card('ficha', $1, 'proposta')", [f.caio])).erro !== null
+  && (await como("dev", "SELECT crm_kanban_tarefa_criar('x', NULL, 'civil', 'triagem', 'media', NULL, NULL, $1)", [f.caio])).erro !== null
+  && (await como("dev", "SELECT crm_kanban_tarefa_criar('x', NULL, 'civil', 'triagem', 'media', NULL, NULL, NULL, $1)", [adv.caio])).erro !== null
+  && (await como("dev", "SELECT crm_kanban_checklist_salvar('ficha', $1, NULL, 'x')", [f.caio])).erro !== null
+  && (await como("dev", "SELECT crm_kanban_tarefa_atualizar($1, '{\"prioridade\": \"alta\"}'::jsonb)", [tCaio])).erro !== null,
+  "Desenvolvedor não move, liga, atribui nem altera nada da equipe real (cross-tenant)");
+ok((await como("dev", "SELECT crm_kanban_mover_card('ficha', $1, 'em_conversa')", [f.dev])).erro === null
+  && (await como("dev", "SELECT crm_kanban_checklist_salvar('ficha', $1, NULL, 'Item de teste')", [f.dev])).erro === null,
+  "Desenvolvedor opera a própria ficha de teste");
+
+// anon: nada.
+for (const alvo of ["crm_kanban_tarefas", "crm_kanban_checklists", "crm_kanban_comentarios", "vw_kanban_comercial_leitura", "vw_kanban_tarefas"]) {
+  ok(negado(await como("anon", "SELECT * FROM " + alvo)), "anon não lê " + alvo);
+}
+ok(negado(await como("anon", "SELECT crm_kanban_mover_card('ficha', $1, 'proposta')", [f.caio]))
+  && negado(await como("anon", "SELECT crm_kanban_comentario_criar('ficha', $1, 'x')", [f.caio])), "anon não executa as RPCs do Kanban");
+
+// Checklist e histórico somem junto com a ficha (polimórficos, sem FK).
+const fLimpa = await novaFicha("Kanban Limpeza", "tributario", adv.caio);
+await como("caio", "SELECT crm_kanban_checklist_salvar('ficha', $1, NULL, 'Item')", [fLimpa]);
+await como("caio", "SELECT crm_kanban_comentario_criar('ficha', $1, 'Nota')", [fLimpa]);
+await db.query("DELETE FROM fichas_clientes WHERE id = $1", [fLimpa]);
+ok((await db.query("SELECT (SELECT count(*) FROM crm_kanban_checklists WHERE entidade_id = $1) + (SELECT count(*) FROM crm_kanban_comentarios WHERE entidade_id = $1) AS n", [fLimpa])).rows[0].n == 0,
+  "Excluir a ficha (service_role) leva o checklist e o histórico dela");
+
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;
 ok(semRls.length === 0, `Todas as tabelas do public com RLS${semRls.length ? ": faltam " + semRls.map((r) => r.relname).join(", ") : ""}`);
@@ -1255,7 +1409,10 @@ const PERMITIDAS = new Set(["pode_acessar_ficha", "advogado_atual_id", "crm_carg
   // v16: cadastro de lead pelo CRM (valida o chamador por dentro).
   "crm_adicionar_lead_advogado",
   // v18: jornada dos leads (filtra pelo cargo do JWT; sem relato nem CPF).
-  "crm_rastreamento_leads", "crm_resumo_leads_advogados"]);
+  "crm_rastreamento_leads", "crm_resumo_leads_advogados",
+  // v20: Kanban (quadro comercial filtrado pelo cargo do JWT e RPCs que validam o chamador por dentro).
+  "crm_kanban_comercial", "crm_kanban_mover_card", "crm_kanban_tarefa_criar", "crm_kanban_tarefa_atualizar",
+  "crm_kanban_checklist_salvar", "crm_kanban_comentario_criar"]);
 const authExec = (await db.query("SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosecdef AND has_function_privilege('authenticated', p.oid, 'EXECUTE')")).rows.map((r) => r.proname);
 const inesperadas = authExec.filter((n) => !PERMITIDAS.has(n));
 ok(inesperadas.length === 0, `Funções SECURITY DEFINER para authenticated = só a lista aprovada (${authExec.length})${inesperadas.length ? ": inesperadas " + inesperadas.join(", ") : ""}`);

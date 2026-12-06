@@ -16,6 +16,7 @@ import {
   MessageCircle,
   Target,
   Scale,
+  SquareKanban,
   Wallet,
   X,
   type LucideIcon,
@@ -41,6 +42,8 @@ const SECOES: { titulo: string; itens: ItemMenu[] }[] = [
       { href: "/painel", label: "Fila de fichas", icone: Inbox },
       // Inbox omnichannel (antes "Conversas do bot"): bot + equipe no WhatsApp.
       { href: "/painel/atendimentos", label: "Atendimentos", icone: MessageCircle },
+      // v20: Kanban estilo Projuris. Marketing digital só lê o quadro comercial (as RPCs recusam escrita).
+      { href: "/painel/kanban", label: "Kanban", icone: SquareKanban, cargos: ["socio", "advogado", "estagiario", "desenvolvedor", CARGO_MARKETING] },
     ],
   },
   {

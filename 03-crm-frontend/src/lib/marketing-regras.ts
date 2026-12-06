@@ -22,9 +22,11 @@ export function podeVerMarketing(cargo: string): boolean {
 /** Rota liberada para quem é de marketing: só o próprio módulo. */
 /** v18: a jornada dos leads (só leitura) também é do marketing. */
 export const ROTA_LEADS = "/painel/leads";
+/** v20: o quadro comercial do Kanban (só leitura, pela view vw_kanban_comercial_leitura). */
+export const ROTA_KANBAN = "/painel/kanban";
 
 export function rotaPermitidaMarketing(pathname: string): boolean {
-  return [ROTA_MARKETING, ROTA_LEADS].some((r) => pathname === r || pathname.startsWith(`${r}/`));
+  return [ROTA_MARKETING, ROTA_LEADS, ROTA_KANBAN].some((r) => pathname === r || pathname.startsWith(`${r}/`));
 }
 
 export type Canal = "meta_ads" | "google_ads" | "formulario" | "indicacao" | "organico" | "manual";

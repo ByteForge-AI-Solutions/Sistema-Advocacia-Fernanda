@@ -338,7 +338,9 @@ if shutil.which('node'):
                  # v16: regras da tela de leads por advogado.
                  str(CLI/'tests/leads-advogados.test.mjs'),
                  # v18: qualificação estruturada (ficha só no CRM, sem aviso no WhatsApp) e regras da jornada no CRM.
-                 str(FN/'_shared/ficha-lead.test.ts'),str(CLI/'tests/qualificacao.test.mjs')]
+                 str(FN/'_shared/ficha-lead.test.ts'),str(CLI/'tests/qualificacao.test.mjs'),
+                 # v20: Kanban (SLA/prazo fatal, ordenação, filtros, contadores e cargos).
+                 str(CLI/'tests/kanban.test.mjs')]
     r=subprocess.run(['node','--test',*testes_node],capture_output=True,text=True,encoding='utf-8',timeout=300)
     assert r.returncode==0, 'testes das Edge Functions/CSV falharam:\n'+r.stdout[-2000:]+r.stderr[-1000:]
     edge_msg=[l for l in r.stdout.splitlines() if l.startswith('ℹ pass')]
@@ -625,6 +627,46 @@ assert "NEW.qualificacao_dados ? 'prioridade_diagnostico'" in gat19 and "NEW.pri
 assert 'RETURN o || public.crm_diagnostico_classificar(o)' in v19_codigo, 'prioridade e selo sempre recalculados (nunca aceitos de fora)'
 assert 'DIAGNOSTICO_TRIBUTARIO' in qr19 and 'presetDiagnosticoTributario' in (CLI/'src/components/marketing/formularios/editor-formulario.tsx').read_text(encoding='utf-8')
 assert 'classificacaoDiagnostico' in (CLI/'src/components/leads/jornada-lead-modal.tsx').read_text(encoding='utf-8')
+
+# ===================== v20: Kanban estilo Projuris =====================
+v20=(MIG/'20261205_v20_kanban_projuris.sql').read_text(encoding='utf-8')
+assert re.search(r'BEGIN\s*;',v20) and v20.count('$$') % 2 == 0 and v20.rstrip().endswith('COMMIT;'), 'v20: transação'
+v20_codigo=sem_comentarios(v20)
+assert 'crm_diagnostico_classificar(jsonb)' in v20_codigo.split('crm20_preflight')[1], 'v20 confere que a v19 foi aplicada'
+for proibido in ('DROP TABLE', 'FUNCTION public.pode_acessar_ficha', 'FUNCTION public.dfu_', 'FUNCTION public.crm_fichas_lead', 'auth.uid()',
+                 "search_path = public", 'GRANT INSERT', 'GRANT UPDATE', 'GRANT DELETE', 'GRANT ALL ON public.crm_kanban_tarefas, public.crm_kanban_checklists, public.crm_kanban_comentarios TO authenticated'):
+    assert proibido not in v20_codigo, f'v20: {proibido}'
+assert 'REVOKE ALL ON public.crm_kanban_tarefas, public.crm_kanban_checklists, public.crm_kanban_comentarios FROM PUBLIC, anon, authenticated' in v20_codigo
+assert 'GRANT SELECT ON public.crm_kanban_tarefas, public.crm_kanban_checklists, public.crm_kanban_comentarios TO authenticated' in v20_codigo, \
+    'Kanban: authenticated só lê (escrita só pelas RPCs; movimentação não se forja)'
+definers20=re.findall(r"CREATE OR REPLACE FUNCTION public\.(crm_kanban_[a-z_]+)\([^$]*?SECURITY DEFINER SET search_path = ''", v20_codigo, re.S)
+assert sorted(set(definers20))==['crm_kanban_checklist_salvar','crm_kanban_comentario_criar','crm_kanban_comercial','crm_kanban_mover_card',
+    'crm_kanban_tarefa_atualizar','crm_kanban_tarefa_criar'], f'v20: SECURITY DEFINER inesperado {definers20}'
+assert v20_codigo.count('public.crm_kanban_exigir_operador()') >= 6 and "v_cargo NOT IN ('socio', 'advogado', 'estagiario', 'desenvolvedor')" in v20_codigo, \
+    'RPCs do Kanban recusam marketing_digital e quem não tem perfil'
+com20=v20_codigo.split('FUNCTION public.crm_kanban_comercial()')[1].split('$$;')[0]
+assert 'resumo_fatos' not in com20 and not re.search(r'\bcpf\b', com20), 'quadro comercial sem relato nem CPF'
+assert "WHEN eu.cargo = 'marketing_digital' THEN (f.advogado_id IS NULL OR adv.cargo IN ('advogado', 'socio', 'estagiario'))" in com20, 'marketing nunca vê ficha de teste'
+assert v20_codigo.count('WITH (security_invoker = true)') == 2
+# Colunas: banco (crm_kanban_rotulo_coluna) = kanban-regras.ts = ETAPA_INFO (funil.ts).
+rot20=re.findall(r"\('(ficha|tarefa)', '([a-z_]+)', '([^']+)'\)", v20_codigo.split('FUNCTION public.crm_kanban_rotulo_coluna')[1].split('$$;')[0])
+kr=(CLI/'src/lib/kanban-regras.ts').read_text(encoding='utf-8')
+def colunas_ts(nome): return re.findall(r'\{ id: "([a-z_]+)", label: "([^"]+)" \}', kr.split(f'export const {nome} = [')[1].split('] as const')[0])
+assert [(c,l) for t,c,l in rot20 if t=='ficha']==colunas_ts('COLUNAS_COMERCIAL'), 'colunas comerciais iguais no banco e no CRM'
+assert [(c,l) for t,c,l in rot20 if t=='tarefa']==colunas_ts('COLUNAS_JURIDICAS'), 'colunas jurídicas iguais no banco e no CRM'
+funil=(CLI/'src/lib/funil.ts').read_text(encoding='utf-8')
+assert all(re.search(rf'\b{c}: \{{ numero: [^,]+, label: "{re.escape(l)}"', funil) for c,l in colunas_ts('COLUNAS_COMERCIAL')), 'colunas comerciais = etapas reais do funil'
+assert re.findall(r"'([a-z]+)'", v20_codigo.split("coluna          text NOT NULL DEFAULT 'triagem'")[1].split(')),')[0])==[c for c,_ in colunas_ts('COLUNAS_JURIDICAS')], 'CHECK da coluna = esteira do CRM'
+# CRM: lê só pelas views e escreve só pelas RPCs; marketing só leitura; menu e layout.
+kl=(CLI/'src/lib/kanban.ts').read_text(encoding='utf-8')
+assert not re.search(r'\.from\("crm_kanban_[a-z]+"\)\.(insert|update|upsert|delete)|\.from\("fichas_clientes"\)', kl), 'Kanban: sem escrita direta nem leitura de fichas_clientes'
+colunas_kl=' '.join(re.findall(r'const COLUNAS_[A-Z]+ =\s*((?:"[^"]*"\s*\+?\s*)+);', kl))
+assert 'vw_kanban_comercial_leitura' in kl and 'resumo_fatos' not in kl and colunas_kl and not re.search(r'\bcpf\b', colunas_kl), \
+    'Kanban: colunas lidas sem relato nem CPF'
+assert 'cargo === "marketing_digital" ? ["comercial"] : []' in kr and 'podeOperarKanban(cargo) || cargo === "marketing_digital"' in kr
+assert '"/painel/kanban"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
+assert 'ROTA_KANBAN' in (CLI/'src/lib/marketing-regras.ts').read_text(encoding='utf-8').split('export function rotaPermitidaMarketing')[1], 'marketing abre o Kanban (só leitura)'
+assert '20261205_v20_kanban_projuris.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v20 na lista MIGRACOES'
 
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
