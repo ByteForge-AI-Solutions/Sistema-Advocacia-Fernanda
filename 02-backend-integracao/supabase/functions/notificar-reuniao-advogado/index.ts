@@ -10,7 +10,7 @@
  * janela de 24 h exige TEMPLATE aprovado: configure WHATSAPP_TEMPLATE_AVISO_REUNIAO (5 variáveis,
  * ver mensagem.ts). Sem template, vai como texto (só entrega se o advogado falou com o número do
  * escritório nas últimas 24 h).
- * Secrets: NOTIFICACOES_TOKEN, META_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, META_GRAPH_VERSION
+ * Secrets: NOTIFICACOES_TOKEN (32+ caracteres; mais curto, a função recusa tudo), META_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, META_GRAPH_VERSION
  * (opcional), WHATSAPP_TEMPLATE_AVISO_REUNIAO e WHATSAPP_TEMPLATE_IDIOMA (opcionais).
  * Falha de envio nunca afeta a reunião (já gravada); erro gravado é só um código.
  */
@@ -26,8 +26,10 @@ const MAX_PEDIDO = 1_024;
 function env(chave: string): string {
   return Deno.env.get(chave)?.trim() || "";
 }
+/** v21: token curto não vale (configuração fraca = função fechada). Gere com `openssl rand -hex 32`. */
+const MIN_TOKEN = 32;
 function fixedTimeEquals(a: string, b: string): boolean {
-  if (!a || !b || a.length !== b.length) return false;
+  if (!a || !b || b.length < MIN_TOKEN || a.length !== b.length) return false;
   let x = 0;
   for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return x === 0;

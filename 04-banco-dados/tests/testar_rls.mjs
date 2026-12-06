@@ -1385,6 +1385,117 @@ await db.query("DELETE FROM fichas_clientes WHERE id = $1", [fLimpa]);
 ok((await db.query("SELECT (SELECT count(*) FROM crm_kanban_checklists WHERE entidade_id = $1) + (SELECT count(*) FROM crm_kanban_comentarios WHERE entidade_id = $1) AS n", [fLimpa])).rows[0].n == 0,
   "Excluir a ficha (service_role) leva o checklist e o histórico dela");
 
+console.log("\n8n. Hardening v21 (auditoria AppSec v18–v20): escrita no Kanban, CPF/CNPJ e forja de prioridade");
+// A seção 8m reaplicou a v20 (funções antigas): reaplicar a v21 confere que é reaplicável e restaura.
+const reV21 = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261206_v21_hardening_seguranca.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+ok(reV21 === null, "v21 é reaplicável (inclusive depois de reaplicar a v20)" + (reV21 ? " — " + reV21 : ""));
+
+// 1. Ficha sem responsável: o titular da área e a sócia só LEEM (RLS); o Kanban não pode ser atalho de escrita.
+const semAntes = await fichaK(f.sem);
+const convAntes = (await db.query("SELECT count(*)::int AS n FROM crm_conversoes_ads WHERE ficha_id = $1", [f.sem])).rows[0].n;
+const mvSemK = await como("karolina", "SELECT crm_kanban_mover_card('ficha', $1, 'cliente_ativo')", [f.sem]);
+const mvSemF = await como("fernanda", "SELECT crm_kanban_mover_card('ficha', $1, 'perdido', 'preco')", [f.sem]);
+const semDepois = await fichaK(f.sem);
+ok((await como("karolina", "SELECT ficha_id FROM vw_kanban_comercial_leitura WHERE ficha_id = $1", [f.sem])).rows.length === 1
+  && /assuma a ficha/i.test(mvSemK.erro ?? "") && /assuma a ficha/i.test(mvSemF.erro ?? "")
+  && semDepois.etapa_funil === semAntes.etapa_funil && semDepois.motivo_perda === semAntes.motivo_perda
+  && (await db.query("SELECT count(*)::int AS n FROM crm_conversoes_ads WHERE ficha_id = $1", [f.sem])).rows[0].n === convAntes,
+  "Titular da área e sócia veem a ficha sem responsável no quadro, mas não a movem (nem disparam conversão de anúncio)");
+ok((await como("karolina", "UPDATE fichas_clientes SET etapa_funil = 'cliente_ativo' WHERE id = $1", [f.sem])).afetadas === 0,
+  "Paridade com o RLS: UPDATE direto na ficha sem responsável também não afeta nada");
+ok(/assuma a ficha/i.test((await como("karolina", "SELECT crm_kanban_checklist_salvar('ficha', $1, NULL, 'Item')", [f.sem])).erro ?? "")
+  && (await como("karolina", "SELECT crm_kanban_comentario_criar('ficha', $1, 'Vou assumir depois do almoço')", [f.sem])).erro === null,
+  "Ficha sem responsável: checklist só depois de assumir; comentário (append-only, só leitura) continua liberado");
+
+// 2. Tarefa visível só pela ficha ligada: lê e comenta, mas não altera, não move nem mexe no checklist.
+const tSem = (await um("fernanda", "SELECT crm_kanban_tarefa_criar('Analisar documentos do lead', NULL, 'trabalhista', 'triagem', 'media', NULL, NULL, $1) AS id", [f.sem])).v;
+const colunaTSem = async () => (await db.query("SELECT coluna, titulo FROM crm_kanban_tarefas WHERE id = $1", [tSem])).rows[0] ?? {};
+ok(tSem && await veT("karolina", tSem), "Tarefa da sócia ligada à ficha sem responsável: a titular da área a vê (leitura)");
+const upSem = await como("karolina", "SELECT crm_kanban_tarefa_atualizar($1, '{\"titulo\": \"Alterada pela Karolina\"}'::jsonb)", [tSem]);
+const mvSem = await como("karolina", "SELECT crm_kanban_mover_card('tarefa', $1, 'concluido')", [tSem]);
+const ckSem = await como("karolina", "SELECT crm_kanban_checklist_salvar('tarefa', $1, NULL, 'Item')", [tSem]);
+const tSemDepois = await colunaTSem();
+ok([upSem, mvSem, ckSem].every((r) => /equipe responsável/i.test(r.erro ?? "")) && tSemDepois.coluna === "triagem"
+  && tSemDepois.titulo === "Analisar documentos do lead",
+  "IDOR horizontal: quem só vê a tarefa pela ficha ligada não altera, não move nem mexe no checklist");
+ok((await como("karolina", "SELECT crm_kanban_comentario_criar('tarefa', $1, 'Posso ajudar nesta')", [tSem])).erro === null
+  && (await como("fernanda", "SELECT crm_kanban_mover_card('tarefa', $1, 'elaboracao')", [tSem])).erro === null,
+  "Comentário continua liberado para quem vê; a responsável move normalmente");
+ok((await como("ana", "SELECT crm_kanban_tarefa_atualizar($1, '{\"prioridade\": \"alta\"}'::jsonb)", [tCaio])).erro !== null
+  && (await como("dev", "SELECT crm_kanban_mover_card('tarefa', $1, 'concluido')", [tSem])).erro !== null
+  && (await como("mkt", "SELECT crm_kanban_mover_card('tarefa', $1, 'concluido')", [tSem])).erro !== null,
+  "Estagiária, desenvolvedor e marketing continuam sem alterar tarefas alheias");
+
+// 3. LGPD: CPF/CNPJ válido sem pontuação ou com espaços também é recusado no texto livre do Kanban.
+const docsSoltos = ["CPF 52998224725", "CNPJ 11222333000181", "documento 529 982 247 25", "cnpj 11 222 333 0001 81"];
+const resDocs = [];
+for (const t of docsSoltos) resDocs.push(await como("caio", "SELECT crm_kanban_comentario_criar('ficha', $1, $2)", [f.caio, t]));
+ok(resDocs.every((r) => /CPF\/CNPJ/.test(r.erro ?? "")),
+  "Kanban recusa CPF/CNPJ sem pontuação ou com espaços (antes passava)");
+ok((await como("caio", "SELECT crm_kanban_comentario_criar('ficha', $1, $2)",
+  [f.caio, "Processo 0001234-56.2023.4.03.6100; ligar (66) 99999-0000 ou 66 99999 0000 às 10h"])).erro === null,
+  "Número CNJ e telefone continuam aceitos no texto livre (sem falso positivo)");
+
+// 4. Qualificação lida pelo marketing: documento escrito de qualquer jeito vira "[documento removido]".
+const qDoc = (await db.query("SELECT crm_qualificacao_normalizar($1::jsonb) AS q", [JSON.stringify({
+  razao_social: "Empresa 529 982 247 25 Ltda", cidade: "Sinop 11222333000181", exequente: "Fazenda 11.222.333/0001-81",
+  nome_responsavel_terceiro: "João 529982247/25" })])).rows[0].q;
+ok(["razao_social", "cidade", "exequente", "nome_responsavel_terceiro"].every((k) => (qDoc[k] ?? "").includes("[documento removido]") && !/[0-9]{3}/.test(qDoc[k])),
+  "crm_qualificacao_normalizar remove CPF/CNPJ com espaço, barra ou sem pontuação");
+const qDocEnv = await enviarQ(95, "(66) 99240-0095", null, { razao_social: "Comercial 529 982 247 25 Ltda", cidade: "Sorriso" });
+const jornadaDoc = (await como("mkt", "SELECT qualificacao_dados, razao_social FROM vw_rastreamento_ponta_a_ponta WHERE telefone = '5566992400095'")).rows[0] ?? {};
+ok(qDocEnv?.status === "qualificado" && jornadaDoc.razao_social === "Comercial [documento removido] Ltda"
+  && !/52998224725|529 982 247 25/.test(JSON.stringify(jornadaDoc)),
+  "Marketing lê a jornada sem o CPF digitado com espaços na razão social");
+
+// 5. Forja de prioridade direto no banco (defesa em profundidade: a Edge já recusa esses campos).
+const qForja = await enviarQ(96, "(66) 99240-0096", null, { situacao_divida: "bloqueio_penhora", valor_divida: "acima_1mi",
+  prazo_resolucao: "imediatamente", decisor_financeiro: "proprietario", prioridade_diagnostico: "alta", classificacao_diagnostico: "Alta forjada" });
+const fForja = await fichaQ("(66) 99240-0096");
+const prioForja = (await db.query("SELECT prioridade FROM fichas_clientes WHERE id = $1", [fForja.id])).rows[0]?.prioridade;
+ok(qForja?.status === "qualificado" && fForja.id && prioForja === "media"
+  && !["situacao_divida", "valor_divida", "prazo_resolucao", "decisor_financeiro", "prioridade_diagnostico", "classificacao_diagnostico"]
+    .some((k) => k in (fForja.qualificacao_dados ?? {})),
+  "crm_form_enviar descarta diagnóstico e prioridade vindos de p_qualificacao (formulário sem essas perguntas fica com prioridade média)");
+
+// 6. Caminho legítimo: assumir a ficha libera mover e checklist.
+ok((await como("karolina", "SELECT crm_ficha_assumir($1)", [f.sem])).erro === null
+  && (await como("karolina", "SELECT crm_kanban_mover_card('ficha', $1, 'em_conversa')", [f.sem])).erro === null
+  && (await fichaK(f.sem)).etapa_funil === "em_conversa",
+  "Depois de assumir (crm_ficha_assumir), a titular move a ficha no Kanban");
+
+// 7. LGPD do marketing por embed do PostgREST (subconsulta com o papel do usuário) e pelo catálogo inteiro.
+const embedMkt = await como("mkt", `SELECT a.ficha_id,
+    (SELECT row_to_json(x) FROM (SELECT f.cpf, f.resumo_fatos, f.proxima_acao FROM fichas_clientes f WHERE f.id = a.ficha_id) x) AS ficha,
+    (SELECT json_agg(c.valor_total) FROM fin_contratos c WHERE c.ficha_id = a.ficha_id) AS contratos,
+    (SELECT json_agg(d.documento) FROM clientes_cadastro d WHERE d.ficha_id = a.ficha_id) AS cadastro
+  FROM crm_atribuicao_leads a`);
+ok(embedMkt.erro === null && embedMkt.rows.length > 0 && embedMkt.rows.every((r) => r.ficha === null && r.contratos === null && r.cadastro === null),
+  "Marketing: embed de fichas/contratos/cadastro a partir da atribuição volta vazio (RLS vale dentro do join)");
+const embedK = await como("mkt", `SELECT k.ficha_id, (SELECT row_to_json(x) FROM (SELECT f.resumo_fatos, f.cpf FROM fichas_clientes f WHERE f.id = k.ficha_id) x) AS ficha
+  FROM vw_kanban_comercial_leitura k`);
+ok(embedK.rows.length > 0 && embedK.rows.every((r) => r.ficha === null), "Marketing: join do quadro comercial com fichas_clientes não traz relato nem CPF");
+await db.query(`UPDATE fichas_clientes SET cpf = '52998224725', proxima_acao = 'ACAO_INTERNA_SIGILOSA' WHERE id = $1`, [f.caio]);
+const SIGILO = /52998224725|11222333000181|Relato fictício|ACAO_INTERNA_SIGILOSA/;
+const legiveis = (await db.query(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm') AND has_table_privilege('authenticated', c.oid, 'SELECT')`)).rows.map((r) => r.relname);
+const vazaRel = [];
+for (const rel of legiveis) {
+  const r = await como("mkt", `SELECT * FROM public.${rel}`);
+  if (SIGILO.test(JSON.stringify(r.rows)) || r.rows.some((x) => (x.valor_total ?? x.valor_contratado ?? x.valor_pago ?? null) !== null)) vazaRel.push(rel);
+}
+ok(vazaRel.length === 0, `Marketing: nenhuma tabela/view devolve CPF, CNPJ, relato, próxima ação ou valor (${legiveis.length} conferidas)${vazaRel.length ? ": " + vazaRel.join(", ") : ""}`);
+const fnsZero = (await db.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public' AND p.pronargs = 0 AND p.prorettype <> 'trigger'::regtype AND p.prorettype <> 'void'::regtype
+    AND has_function_privilege('authenticated', p.oid, 'EXECUTE')`)).rows.map((r) => r.proname);
+const vazaFn = [];
+for (const fn of fnsZero) {
+  const r = await como("mkt", `SELECT * FROM public.${fn}()`);
+  if (SIGILO.test(JSON.stringify(r.rows))) vazaFn.push(fn);
+}
+ok(vazaFn.length === 0, `Marketing: nenhuma RPC sem argumentos devolve dado sigiloso (${fnsZero.length} conferidas)${vazaFn.length ? ": " + vazaFn.join(", ") : ""}`);
+
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;
 ok(semRls.length === 0, `Todas as tabelas do public com RLS${semRls.length ? ": faltam " + semRls.map((r) => r.relname).join(", ") : ""}`);

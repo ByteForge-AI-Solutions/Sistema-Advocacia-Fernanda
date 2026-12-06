@@ -305,4 +305,7 @@ export const MENSAGEM_ERRO_KANBAN: Record<string, string> = {
   crm_kanban_ficha_invalida: "Ficha não encontrada ou sem permissão.",
   crm_kanban_limite: "Muitas operações seguidas. Tente de novo em alguns minutos.",
   crm_kanban_campo_invalido: "Campo não permitido.",
+  // v21: ver o card não dá direito de alterá-lo.
+  crm_kanban_assumir_antes: "Ficha sem responsável: assuma a ficha na fila antes de movê-la ou mexer no checklist.",
+  crm_kanban_somente_responsavel: "Só a equipe responsável altera esta tarefa (você pode comentar).",
 };

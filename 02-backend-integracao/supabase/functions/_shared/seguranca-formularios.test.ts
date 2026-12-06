@@ -257,6 +257,22 @@ test("aviso: token errado 401→429; token certo passa mesmo com IP bloqueado", 
   assert.equal((await postAviso({ "x-notificacao-token": ENV.NOTIFICACOES_TOKEN }, { acao: "processar", url: "http://x" })).status, 400);
 });
 
+test("aviso (v21): NOTIFICACOES_TOKEN curto ou ausente fecha a função (nem o próprio valor autentica)", async () => {
+  rotasAviso([AVISO]);
+  const salvo = ENV.NOTIFICACOES_TOKEN;
+  try {
+    for (const fraco of ["123", "token-curto-de-31-caracteres-xx", ""]) {
+      ENV.NOTIFICACOES_TOKEN = fraco;
+      const r = await postAviso({ "x-notificacao-token": fraco, "cf-connecting-ip": "203.0.113.160" });
+      assert.equal(r.status, 401, `token fraco aceito: ${JSON.stringify(fraco)}`);
+    }
+    assert.equal(concluidos.length, 0);
+    assert.ok(!saidas.some((s) => s.url.includes("/rpc/") || s.url.includes("facebook")), "nada sai com token fraco");
+  } finally {
+    ENV.NOTIFICACOES_TOKEN = salvo;
+  }
+});
+
 test("aviso: mensagem completa para o WhatsApp do advogado; só graph.facebook.com; token no cabeçalho", async () => {
   rotasAviso([AVISO]);
   const r = await postAviso({ "x-notificacao-token": ENV.NOTIFICACOES_TOKEN });

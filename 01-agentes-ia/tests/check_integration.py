@@ -668,6 +668,31 @@ assert '"/painel/kanban"' in (CLI/'src/components/painel/sidebar.tsx').read_text
 assert 'ROTA_KANBAN' in (CLI/'src/lib/marketing-regras.ts').read_text(encoding='utf-8').split('export function rotaPermitidaMarketing')[1], 'marketing abre o Kanban (só leitura)'
 assert '20261205_v20_kanban_projuris.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v20 na lista MIGRACOES'
 
+# ===================== v21: hardening da auditoria AppSec v18–v20 =====================
+v21=(MIG/'20261206_v21_hardening_seguranca.sql').read_text(encoding='utf-8')
+assert re.search(r'BEGIN\s*;',v21) and v21.count('$$') % 2 == 0 and v21.rstrip().endswith('COMMIT;'), 'v21: transação'
+v21_codigo=sem_comentarios(v21)
+assert 'crm_kanban_mover_card(text, uuid, text, text)' in v21_codigo.split('crm21_preflight')[1], 'v21 confere que a v20 foi aplicada'
+for proibido in ('DROP TABLE', 'CREATE POLICY', 'DROP POLICY', 'GRANT INSERT', 'GRANT UPDATE', 'GRANT DELETE', 'FUNCTION public.pode_acessar_ficha',
+                 'FUNCTION public.dfu_', 'FUNCTION public.crm_fichas_lead', 'auth.uid()', 'search_path = public'):
+    assert proibido not in v21_codigo, f'v21: {proibido}'
+definers21=sorted(set(re.findall(r"CREATE OR REPLACE FUNCTION public\.([a-z_]+)\([^$]*?SECURITY DEFINER SET search_path = ''", v21_codigo, re.S)))
+assert definers21==['crm_kanban_checklist_salvar','crm_kanban_mover_card','crm_kanban_tarefa_atualizar'], f'v21: nenhuma SECURITY DEFINER nova {definers21}'
+for rpc21 in ('crm_kanban_mover_card(', 'crm_kanban_tarefa_atualizar(', 'crm_kanban_checklist_salvar('):
+    corpo21=v21_codigo.split('CREATE OR REPLACE FUNCTION public.'+rpc21)[1].split('$$;')[0]
+    assert 'public.crm_kanban_pode_editar(' in corpo21, f'v21: {rpc21} escreve só com crm_kanban_pode_editar (ver não basta)'
+assert 'REVOKE ALL ON FUNCTION public.crm_kanban_pode_editar(text, uuid) FROM PUBLIC, anon, authenticated' in v21_codigo
+env21=v21_codigo.split('FUNCTION public.crm_form_enviar(p_sessao text, p_respostas jsonb, p_advogado_slug text, p_qualificacao jsonb)')[1].split('$$;')[0]
+descartadas21=env21.split('p_qualificacao - ARRAY[')[1].split(']')[0]
+for c in ('tipo_divida', 'valor_divida', 'regime_tributario', 'situacao_divida', 'maior_problema', 'resultado_buscado',
+          'decisor_financeiro', 'prazo_resolucao', 'prioridade_diagnostico', 'classificacao_diagnostico'):
+    assert f"'{c}'" in descartadas21, f'v21: p_qualificacao nunca traz {c} (o diagnóstico só vem das respostas)'
+assert 'public.crm_remover_documento(v)' in v21_codigo.split('FUNCTION public.crm_qualificacao_normalizar(p jsonb)')[1].split('$$;')[0]
+assert 'public.crm_documento_no_texto(v)' in v21_codigo.split('FUNCTION public.crm_kanban_texto(')[1].split('$$;')[0]
+assert '20261206_v21_hardening_seguranca.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v21 na lista MIGRACOES'
+ntf=(ROOT/'02-backend-integracao/supabase/functions/notificar-reuniao-advogado/index.ts').read_text(encoding='utf-8')
+assert 'b.length < MIN_TOKEN' in ntf and 'const MIN_TOKEN = 32' in ntf, 'aviso de reunião: token curto não autentica'
+
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
 assert 'FilaFichas' in (CLI/'src/app/painel/page.tsx').read_text(encoding='utf-8'), 'Painel original de fichas deve ser preservado'
