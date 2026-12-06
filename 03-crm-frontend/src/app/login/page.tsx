@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CircleAlert, Eye, EyeOff, LoaderCircle, Lock, Mail, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { EsqueciSenhaModal } from "@/components/esqueci-senha-modal";
-import { Marca } from "@/components/marca";
+import { Marca, SimboloDF } from "@/components/marca";
 import { AREAS_JURIDICAS } from "@/lib/advogados";
 import { limparTentativasLogin, registrarFalhaLogin, segundosBloqueado } from "@/lib/tentativas-login";
 
@@ -59,7 +59,8 @@ export default function LoginPage() {
         />
 
         <div className="relative">
-          <Marca claro />
+          {/* O logotipo completo fica no card de acesso; aqui, só o monograma (sem repetir o nome lado a lado). */}
+          <SimboloDF className="size-16" />
         </div>
 
         <div className="relative max-w-md">
@@ -91,12 +92,13 @@ export default function LoginPage() {
       {/* Formulário */}
       <main className="flex items-center justify-center px-6 py-12 sm:px-10">
         <div className="w-full max-w-sm">
-          <div className="mb-10 lg:hidden">
-            <Marca />
+          {/* Logotipo oficial em destaque no cabeçalho do card (celular e desktop). */}
+          <div className="mb-8 flex justify-center border-b border-slate-200 pb-8">
+            <Marca className="h-24 w-auto sm:h-28" preload />
           </div>
 
-          <h1 className="text-2xl font-semibold tracking-tight text-navy-950">Acessar o CRM</h1>
-          <p className="mt-2 text-sm text-slate-500">
+          <h1 className="text-center text-2xl font-semibold tracking-tight text-navy-950">Acessar o CRM</h1>
+          <p className="mt-2 text-center text-sm text-slate-500">
             Entre com o e-mail cadastrado no escritório.
           </p>
 

@@ -63,8 +63,8 @@ export default function RedefinirSenhaPage() {
   return (
     <main className="flex flex-1 items-center justify-center bg-slate-50 px-6 py-12">
       <div className="w-full max-w-sm">
-        <div className="mb-8">
-          <Marca />
+        <div className="mb-8 flex justify-center">
+          <Marca className="h-20 w-auto" />
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">

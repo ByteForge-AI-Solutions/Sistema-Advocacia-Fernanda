@@ -499,4 +499,11 @@ Na máquina de desenvolvimento, `npm run build` pode falhar por falta de memóri
 
 A autenticação roda no client (sessão no `localStorage`, gerenciada pelo supabase-js). Por isso a proteção real dos dados precisa vir do **RLS no Supabase**, não do redirecionamento de rotas.
 
-Identidade visual: azul-marinho (`navy-*`, definido em `src/app/globals.css`) com cinza-ardósia (`slate-*` do Tailwind).
+Identidade visual: azul-marinho (`navy-*`, definido em `src/app/globals.css`) com cinza-ardósia (`slate-*` do Tailwind) e o dourado do logotipo (`ouro-300/400/500/700`).
+
+Logotipo oficial (extraído em vetor de `Logotipo 7.pdf`, cores FOGRA39 → sRGB), em `03-crm-frontend/public/`:
+- `logo-dias-fernandes-completo.svg/.png`: arte oficial (dourado + claro) para **fundo escuro**;
+- `logo-dias-fernandes-claro.svg/.png`: mesma arte em azul-marinho e dourado fechado para **fundo claro**;
+- `logo-df-simbolo.svg` + `-512.png`/`-180.png`: só o monograma "dF" num disco azul-marinho;
+- `icon.png` (512), `apple-touch-icon.png` (180, quadrado cheio) e `src/app/favicon.ico` (16/32/48), ligados em `metadata.icons` de `app/layout.tsx`.
+- Use os componentes de `src/components/marca.tsx` (`Marca`, com `claro` para fundo escuro, e `SimboloDF`), nunca `<img>` solto. São usados no menu (`sidebar.tsx`), no login, no "redefinir senha" e nos formulários públicos (`formulario-visual.tsx`: logo completo na capa e no resultado, compacto nas perguntas). SVG local não precisa de `dangerouslyAllowSVG` e a CSP já libera `img-src 'self'`.

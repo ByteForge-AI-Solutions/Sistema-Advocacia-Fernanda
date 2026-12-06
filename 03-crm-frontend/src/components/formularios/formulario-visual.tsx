@@ -2,7 +2,28 @@
 
 import { useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CircleCheck, LoaderCircle, MessageCircle } from "lucide-react";
+import { Marca, SimboloDF } from "@/components/marca";
 import { telefoneValido, type DefinicaoPublica } from "@/lib/formularios-regras";
+
+/**
+ * Logotipo do escritório nos formulários públicos (credibilidade para o lead). Capa e resultado:
+ * logotipo completo na versão do tema (fundo escuro → arte oficial; fundo claro → azul-marinho).
+ * Perguntas: versão compacta (monograma + nome em texto), legível na tela do celular.
+ */
+function LogoFormulario({ escuro, compacto = false, preload = false }: { escuro: boolean; compacto?: boolean; preload?: boolean }) {
+  if (compacto) {
+    return (
+      <div className="flex items-center justify-center gap-2">
+        <SimboloDF className="size-8" />
+        <span className="leading-tight">
+          <span className={`block text-sm font-semibold tracking-wide ${escuro ? "text-white" : "text-navy-950"}`}>Dias e Fernandes</span>
+          <span className={`block text-[10px] font-medium uppercase tracking-[0.24em] ${escuro ? "text-ouro-400" : "text-ouro-700"}`}>Advogados</span>
+        </span>
+      </div>
+    );
+  }
+  return <Marca claro={escuro} preload={preload} className="h-20 w-auto sm:h-24" />;
+}
 
 export interface ResultadoVisual {
   status: "qualificado" | "desqualificado";
@@ -89,6 +110,7 @@ export function FormularioVisual({
   if (resultado) {
     return (
       <div className={`flex min-h-full flex-col items-center justify-center px-6 py-12 text-center ${fundo}`} role="status" aria-live="polite">
+        <div className="mb-8"><LogoFormulario escuro={escuro} /></div>
         <CircleCheck className="size-10" style={{ color: def.aparencia.cor }} aria-hidden />
         <p className="mt-4 max-w-md text-lg">{resultado.mensagem}</p>
         {resultado.whatsappUrl && (
@@ -104,6 +126,7 @@ export function FormularioVisual({
   if (etapa === 0) {
     return (
       <div className={`flex min-h-full flex-col items-center justify-center px-6 py-12 text-center ${fundo}`}>
+        <div className="mb-8"><LogoFormulario escuro={escuro} preload={!previa} /></div>
         <h1 className="max-w-xl text-2xl font-semibold tracking-tight sm:text-3xl">{def.titulo}</h1>
         {def.subtitulo && <p className={`mt-3 max-w-lg text-base ${suave}`}>{def.subtitulo}</p>}
         <button type="button" className={`${botao} mt-8`} style={destaque} onClick={() => { setEtapa(1); onIniciar?.(); }}>
@@ -116,6 +139,7 @@ export function FormularioVisual({
 
   return (
     <form onSubmit={avancar} className={`flex min-h-full flex-col px-6 py-8 ${fundo}`} noValidate>
+      <div className="mb-5"><LogoFormulario escuro={escuro} compacto /></div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/40" aria-hidden>
         <div className="h-full rounded-full transition-all" style={{ ...destaque, width: `${(etapa / total) * 100}%` }} />
       </div>

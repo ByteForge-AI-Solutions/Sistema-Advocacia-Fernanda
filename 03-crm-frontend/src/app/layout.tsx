@@ -18,6 +18,15 @@ export const metadata: Metadata = {
   title: "CRM Jurídico · Dias e Fernandes Advocacia",
   description: "Gestão das fichas de triagem do escritório Dias e Fernandes Advocacia.",
   robots: { index: false, follow: false },
+  // Monograma "dF" do logotipo oficial. O favicon.ico (16/32/48) fica em src/app/ (convenção do
+  // Next, link gerado automaticamente); aqui entram o SVG, o PNG 512 e o ícone do iPhone/iPad.
+  icons: {
+    icon: [
+      { url: "/logo-df-simbolo.svg", type: "image/svg+xml" },
+      { url: "/icon.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

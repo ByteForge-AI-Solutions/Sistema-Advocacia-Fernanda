@@ -15,12 +15,12 @@ import {
   Menu,
   MessageCircle,
   Target,
-  Scale,
   SquareKanban,
   Wallet,
   X,
   type LucideIcon,
 } from "lucide-react";
+import { SimboloDF } from "@/components/marca";
 import { CARGO_LABEL, type Advogado } from "@/lib/advogados";
 import { CARGO_MARKETING, ehMarketing } from "@/lib/marketing-regras";
 
@@ -160,12 +160,15 @@ function ConteudoMenu({ perfil, pathname, onSair, onNavegar }: {
   );
 }
 
+/** Logotipo oficial no menu: monograma "dF" + nome do escritório (texto em HTML, nítido em qualquer tela). */
 function Marca() {
   return (
     <>
-      <Scale className="size-5" aria-hidden />
-      <span className="text-sm font-semibold">Dias e Fernandes</span>
-      <span className="text-[10px] uppercase tracking-[0.2em] text-navy-300">CRM</span>
+      <SimboloDF className="size-10" />
+      <span className="min-w-0 leading-tight">
+        <span className="block truncate text-sm font-semibold tracking-wide text-white">Dias e Fernandes</span>
+        <span className="block text-[10px] font-medium uppercase tracking-[0.24em] text-ouro-400">Advogados · CRM</span>
+      </span>
     </>
   );
 }
@@ -225,6 +228,7 @@ export function Sidebar({ perfil, onSair }: { perfil: Advogado; onSair: () => vo
           >
             <Menu className="size-5" aria-hidden />
           </button>
+          <SimboloDF className="size-8" decorativo={false} />
           <p className="min-w-0 flex-1 truncate text-base font-semibold text-white">{titulo}</p>
           {perfil.cargo === "desenvolvedor" && (
             <span className="shrink-0 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200 ring-1 ring-amber-300/30">

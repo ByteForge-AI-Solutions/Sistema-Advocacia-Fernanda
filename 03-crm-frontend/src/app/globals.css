@@ -18,6 +18,11 @@
   --color-navy-800: #1b2f57;
   --color-navy-900: #142342;
   --color-navy-950: #0c162b;
+  /* Dourado do logotipo oficial (gradiente do "dF" convertido de FOGRA39 para sRGB) */
+  --color-ouro-300: #e7cb7b;
+  --color-ouro-400: #d9b165;
+  --color-ouro-500: #c38a48;
+  --color-ouro-700: #8f5422;
 }
 
 /* ---------------------------------------------------------------------------
