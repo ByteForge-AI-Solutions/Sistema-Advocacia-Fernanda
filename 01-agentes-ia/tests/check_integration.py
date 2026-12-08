@@ -340,7 +340,9 @@ if shutil.which('node'):
                  # v18: qualificação estruturada (ficha só no CRM, sem aviso no WhatsApp) e regras da jornada no CRM.
                  str(FN/'_shared/ficha-lead.test.ts'),str(CLI/'tests/qualificacao.test.mjs'),
                  # v20: Kanban (SLA/prazo fatal, ordenação, filtros, contadores e cargos).
-                 str(CLI/'tests/kanban.test.mjs')]
+                 str(CLI/'tests/kanban.test.mjs'),
+                 # v22: webhook do Motor Outbound e regras da tela (telefone E.164, CSV/XLSX, lotes).
+                 str(FN/'receber-lead-outbound/receber-lead-outbound.test.ts'),str(CLI/'tests/outbound.test.mjs')]
     r=subprocess.run(['node','--test',*testes_node],capture_output=True,text=True,encoding='utf-8',timeout=300)
     assert r.returncode==0, 'testes das Edge Functions/CSV falharam:\n'+r.stdout[-2000:]+r.stderr[-1000:]
     edge_msg=[l for l in r.stdout.splitlines() if l.startswith('ℹ pass')]
@@ -699,6 +701,38 @@ for item in ('5.1 Ver não é editar', '5.2 Sem edição de tarefa de outra cart
              '5.4 Diagnóstico e prioridade nunca vêm do link', '5.5 Tokens internos com no mínimo 32 caracteres',
              'NOTIFICACOES_TOKEN', 'ADS_DISPARO_TOKEN', 'crm_kanban_pode_editar', 'crm_documento_valido'):
     assert item in skill, f'skill appsec-juridico: verificação permanente ausente ({item})'
+
+# v22: Prospecção Outbound (Motor Outbound WhatsApp). Webhook fechado sem token forte; ficha só pela RPC
+# da chave de servidor; a chave do Motor só no servidor do CRM; tela e rotas só para sócio/titular.
+v22=(MIG/'20261208_v22_prospeccao_outbound.sql').read_text(encoding='utf-8')
+assert '20261208_v22_prospeccao_outbound.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v22 na lista MIGRACOES'
+assert 'SECURITY DEFINER' not in v22.split('FUNCTION public.crm_outbound_receber_lead')[1].split('$$;')[0].split('AS $$')[0], 'v22: RPC do webhook sem SECURITY DEFINER'
+assert 'REVOKE ALL ON FUNCTION public.crm_outbound_receber_lead(jsonb, text) FROM PUBLIC, anon, authenticated' in v22
+assert 'GRANT SELECT ON public.crm_outbound_mensagens TO authenticated' in v22 and 'crm_pode_acessar_ficha_id(ficha_id)' in v22, 'v22: histórico só leitura, pela visibilidade da ficha'
+assert v22.count('crm_remover_documento(') >= 5, 'v22: textos do Motor sem CPF/CNPJ (LGPD)'
+RLO=FN/'receber-lead-outbound'
+rlo=(RLO/'index.ts').read_text(encoding='utf-8')
+for arq in (RLO/'index.ts', RLO/'payload.ts'):
+    t22=arq.read_text(encoding='utf-8')
+    assert 'console.' not in t22, f'receber-lead-outbound/{arq.name} não deve logar'
+    n_fetch=len(re.findall(r'(?<![\w.])fetch\(', t22)); n_redir=t22.count('redirect: "error"')
+    assert n_redir>=n_fetch, f'receber-lead-outbound/{arq.name}: {n_fetch} fetch e só {n_redir} com redirect: "error"'
+    assert not re.search(r'if \(bloqueado\(ip\)\) return', t22), f'{arq.name}: bloqueio por IP antes da autenticação'
+assert 'const MIN_TOKEN = 32' in rlo and 'token.length < MIN_TOKEN' in rlo, 'receber-lead-outbound: sem OUTBOUND_WEBHOOK_TOKEN forte a função fica fechada'
+assert rlo.index('fixedTimeEquals(req.headers.get("x-outbound-webhook-token")') < rlo.index('bloqueado(ip)'), 'token antes do limite por IP'
+assert 'rpc("crm_outbound_receber_lead"' in rlo and 'dados_extras' not in rlo.split('Deno.serve')[1], 'receber-lead-outbound: banco só pela RPC, sem dados_extras'
+assert re.search(r'\[functions\.receber-lead-outbound\]\s*\nverify_jwt = false', cfg_supa), 'receber-lead-outbound no config.toml'
+srv22=(CLI/'src/lib/outbound-servidor.ts').read_text(encoding='utf-8')
+assert '"x-org-api-key": chave' in srv22 and 'redirect: "error"' in srv22 and 'rpc("crm_cargo_atual")' in srv22, 'rotas outbound: sessão + cargo e chave do Motor só no servidor'
+for f in (CLI/'src').rglob('*.ts*'):
+    if f.name != 'outbound-servidor.ts':
+        t_o=f.read_text(encoding='utf-8')
+        assert 'OUTBOUND_API_KEY' not in t_o and 'MOTOR_OUTBOUND_URL' not in t_o, f'chave/URL do Motor fora do servidor ({f.name})'
+for rota in ('resumo', 'campanhas', 'importar-lote'):
+    t_r=(CLI/f'src/app/api/outbound/{rota}/route.ts').read_text(encoding='utf-8')
+    assert t_r.count('await autenticar(req)') == t_r.count('export async function'), f'/api/outbound/{rota}: toda rota confere a sessão'
+assert '"/painel/prospeccao/outbound"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
+assert 'podeUsarOutbound(perfil?.cargo)' in (CLI/'src/app/painel/prospeccao/outbound/page.tsx').read_text(encoding='utf-8')
 
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')

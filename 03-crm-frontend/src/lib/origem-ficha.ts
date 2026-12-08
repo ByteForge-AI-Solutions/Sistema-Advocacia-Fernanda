@@ -12,17 +12,19 @@ import { supabase } from "@/lib/supabase/client";
  * Este módulo só LÊ a coluna. Fica fora de `fichas.ts` (protegido por hash) e usa uma
  * consulta à parte: se a v12 não estiver aplicada (42703), a fila segue sem a etiqueta.
  */
-export type OrigemFicha = "bot" | "manual" | "formulario";
+export type OrigemFicha = "bot" | "manual" | "formulario" | "outbound";
 
 export const ORIGEM_INFO: Record<OrigemFicha, { label: string; descricao: string }> = {
   bot: { label: "Bot", descricao: "Ficha gerada pelo bot de triagem no WhatsApp" },
   manual: { label: "Cadastro manual", descricao: "Ficha cadastrada manualmente no CRM (\"+ Novo atendimento\")" },
   formulario: { label: "Formulário", descricao: "Lead qualificado num formulário externo de campanha (v14)" },
+  outbound: { label: "Prospecção Outbound", descricao: "Lead de campanha ativa no WhatsApp (Motor Outbound) que respondeu (v22)" },
 };
 
-/** Valor do banco → origem. NULL (ou valor desconhecido) é do bot; o CHECK aceita 'manual_crm' e 'formulario'. */
+/** Valor do banco → origem. NULL (ou valor desconhecido) é do bot; o CHECK aceita 'manual_crm', 'formulario' e 'outbound'. */
 export function origemDoBanco(valor: string | null | undefined): OrigemFicha {
   if (valor === "manual_crm") return "manual";
+  if (valor === "outbound") return "outbound";
   return valor === "formulario" ? "formulario" : "bot";
 }
 

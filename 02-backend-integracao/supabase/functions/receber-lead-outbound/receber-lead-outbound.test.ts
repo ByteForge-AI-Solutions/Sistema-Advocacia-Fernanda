@@ -1,0 +1,134 @@
+// Testes da Edge receber-lead-outbound (v22): contrato do Motor Outbound, token, limites e RPC.
+// Handler real com Deno e fetch simulados. Dados fictícios.
+// Uso: node --test 02-backend-integracao/supabase/functions/receber-lead-outbound/receber-lead-outbound.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { areaPadraoDe, validarPayload } from "./payload.ts";
+
+type Handler = (req: Request) => Promise<Response>;
+const TOKEN = "token-outbound-ficticio-0123456789abcdef";
+const ENV: Record<string, string> = {
+  SUPABASE_URL: "https://projeto-teste.supabase.co",
+  SUPABASE_SERVICE_ROLE_KEY: "chave-servico-ficticia",
+  OUTBOUND_WEBHOOK_TOKEN: TOKEN,
+};
+let handler: Handler | null = null;
+(globalThis as unknown as { Deno: unknown }).Deno = {
+  env: { get: (k: string) => ENV[k] },
+  serve: (h: Handler) => {
+    handler = h;
+  },
+};
+let respostaRpc: () => Response = () => new Response(JSON.stringify({ ok: true, ficha_id: "x", nova: true }), { status: 200 });
+const saidas: { url: string; init: RequestInit }[] = [];
+globalThis.fetch = (async (entrada: URL | string | Request, init: RequestInit = {}) => {
+  const url = entrada instanceof Request ? entrada.url : String(entrada);
+  saidas.push({ url, init });
+  if (url.endsWith("/rest/v1/rpc/crm_outbound_receber_lead")) return respostaRpc();
+  throw new Error(`fetch inesperado: ${url}`);
+}) as typeof fetch;
+
+await import("./index.ts");
+
+// Exatamente o que o enviarParaCrm do Motor manda.
+const PAYLOAD_MOTOR = {
+  nome: "Maria Souza",
+  telefone: "5565999991234",
+  empresa: "Empresa Exemplo Ltda",
+  segmento: "Comércio",
+  campanha_nome: "Execução fiscal — dezembro",
+  primeira_resposta: "Olá, quero saber mais",
+  dados_extras: { cidade: "Cuiabá" },
+};
+const post = (corpo: unknown, h: Record<string, string> = {}, ip = "198.51.100.10") =>
+  handler!(new Request("https://edge/receber-lead-outbound", {
+    method: "POST",
+    body: typeof corpo === "string" ? corpo : JSON.stringify(corpo),
+    headers: { "content-type": "application/json", "x-outbound-webhook-token": TOKEN, "cf-connecting-ip": ip, ...h },
+  }));
+
+test("payload: aceita o contrato do Motor e ignora chaves novas", () => {
+  const r = validarPayload({ ...PAYLOAD_MOTOR, campo_futuro: 1 }, "tributario");
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.lead.telefone, "5565999991234");
+    assert.equal(r.area, "tributario");
+    assert.equal("dados_extras" in r.lead, false, "dados_extras não vai ao banco");
+  }
+  const nulos = validarPayload({ ...PAYLOAD_MOTOR, empresa: null, segmento: null }, "civil");
+  assert.ok(nulos.ok && nulos.lead.empresa === null && nulos.area === "civil");
+});
+
+test("payload: recusa telefone fora do padrão, tipos errados e textos longos", () => {
+  assert.equal(validarPayload({ ...PAYLOAD_MOTOR, telefone: "556533334444" }, "tributario").ok, false);
+  assert.equal(validarPayload({ ...PAYLOAD_MOTOR, telefone: undefined }, "tributario").ok, false);
+  assert.equal(validarPayload({ ...PAYLOAD_MOTOR, nome: 123 }, "tributario").ok, false);
+  assert.equal(validarPayload({ ...PAYLOAD_MOTOR, primeira_resposta: "x".repeat(4097) }, "tributario").ok, false);
+  assert.equal(validarPayload({ ...PAYLOAD_MOTOR, dados_extras: [1] }, "tributario").ok, false);
+  assert.equal(validarPayload([PAYLOAD_MOTOR], "tributario").ok, false);
+});
+
+test("payload: área por dados_extras.area_juridica só se for canônica; padrão por secret", () => {
+  const r = validarPayload({ ...PAYLOAD_MOTOR, dados_extras: { area_juridica: "Trabalhista" } }, "tributario");
+  assert.ok(r.ok && r.area === "trabalhista");
+  const x = validarPayload({ ...PAYLOAD_MOTOR, dados_extras: { area_juridica: "penal" } }, "tributario");
+  assert.ok(x.ok && x.area === "tributario");
+  assert.equal(areaPadraoDe("CIVIL"), "civil");
+  assert.equal(areaPadraoDe("qualquer"), "tributario");
+  assert.equal(areaPadraoDe(undefined), "tributario");
+});
+
+test("webhook: grava pelo RPC (redirect error) e devolve 200 ao Motor", async () => {
+  saidas.length = 0;
+  const r = await post(PAYLOAD_MOTOR);
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { ok: true, nova: true });
+  assert.equal(saidas.length, 1);
+  assert.equal(saidas[0].init.redirect, "error");
+  const enviado = JSON.parse(String(saidas[0].init.body));
+  assert.equal(enviado.p_area, "tributario");
+  assert.equal(enviado.p_lead.telefone, "5565999991234");
+  assert.equal(enviado.p_lead.dados_extras, undefined);
+});
+
+test("webhook: token errado 401 (sem tocar no banco) e 429 após 20 falhas; o token certo passa mesmo do IP bloqueado", async () => {
+  saidas.length = 0;
+  const ip = "198.51.100.20";
+  assert.equal((await post(PAYLOAD_MOTOR, { "x-outbound-webhook-token": "errado" }, ip)).status, 401);
+  for (let i = 0; i < 20; i++) await post(PAYLOAD_MOTOR, { "x-outbound-webhook-token": "x".repeat(40) }, ip);
+  assert.equal((await post(PAYLOAD_MOTOR, { "x-outbound-webhook-token": "errado" }, ip)).status, 429);
+  assert.equal(saidas.length, 0);
+  assert.equal((await post(PAYLOAD_MOTOR, {}, ip)).status, 200, "requisição autêntica nunca é barrada pelo IP");
+});
+
+test("webhook: sem token configurado (ou curto) a função fica fechada", async () => {
+  const original = ENV.OUTBOUND_WEBHOOK_TOKEN;
+  try {
+    delete ENV.OUTBOUND_WEBHOOK_TOKEN;
+    assert.equal((await post(PAYLOAD_MOTOR, { "x-outbound-webhook-token": "" })).status, 503);
+    ENV.OUTBOUND_WEBHOOK_TOKEN = "curto";
+    assert.equal((await post(PAYLOAD_MOTOR, { "x-outbound-webhook-token": "curto" })).status, 503);
+  } finally {
+    ENV.OUTBOUND_WEBHOOK_TOKEN = original;
+  }
+});
+
+test("webhook: método, tamanho, JSON e payload inválidos", async () => {
+  assert.equal((await handler!(new Request("https://edge/receber-lead-outbound", { method: "GET" }))).status, 405);
+  assert.equal((await post("x".repeat(70 * 1024), { "content-length": String(70 * 1024) })).status, 413);
+  assert.equal((await post("{nao é json")).status, 400);
+  assert.equal((await post({ ...PAYLOAD_MOTOR, telefone: "123" })).status, 422);
+});
+
+test("webhook: limite do banco vira 429; banco fora do ar vira 503 (o Motor reenvia depois)", async () => {
+  try {
+    respostaRpc = () => new Response(JSON.stringify({ ok: false, motivo: "limite" }), { status: 200 });
+    assert.equal((await post(PAYLOAD_MOTOR)).status, 429);
+    respostaRpc = () => new Response("{}", { status: 500 });
+    const r = await post(PAYLOAD_MOTOR);
+    assert.equal(r.status, 503);
+    assert.equal(JSON.stringify(await r.json()).includes("db_http"), false, "sem detalhe interno na resposta");
+  } finally {
+    respostaRpc = () => new Response(JSON.stringify({ ok: true, ficha_id: "x", nova: true }), { status: 200 });
+  }
+});

@@ -466,3 +466,9 @@ verify_jwt = false
 
 [functions.notificar-reuniao-advogado]
 verify_jwt = false
+
+# v22: aviso do Motor Outbound (lead prospectado respondeu). O Motor não envia JWT do Supabase:
+# x-outbound-webhook-token = OUTBOUND_WEBHOOK_TOKEN (32+ caracteres; sem ele a função recusa tudo),
+# conferido antes do limite por IP. Banco só pela RPC crm_outbound_receber_lead.
+[functions.receber-lead-outbound]
+verify_jwt = false

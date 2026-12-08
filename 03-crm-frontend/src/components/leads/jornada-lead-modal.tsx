@@ -104,7 +104,8 @@ export function JornadaLeadModal({ fichaId, onFechar }: { fichaId: string; onFec
                 <Item rotulo="Canal">{isCanal(j.canal) ? CANAL_INFO[j.canal].label : j.canal}</Item>
                 <Item rotulo="Entrada">
                   {j.formulario_titulo ? `Formulário "${j.formulario_titulo}"`
-                    : j.canal === "manual" || j.canal === "indicacao" ? "Cadastro no CRM" : "WhatsApp (bot ou anúncio)"}
+                    : j.canal === "manual" || j.canal === "indicacao" ? "Cadastro no CRM"
+                    : j.canal === "outbound" ? "Resposta a campanha ativa no WhatsApp" : "WhatsApp (bot ou anúncio)"}
                 </Item>
                 <Item rotulo="Campanha">{j.utm_campaign ?? j.ad_headline ?? "—"}</Item>
                 <Item rotulo="Fonte / meio">{[j.utm_source, j.utm_medium].filter(Boolean).join(" / ") || "—"}</Item>

@@ -14,6 +14,7 @@ import {
   Megaphone,
   Menu,
   MessageCircle,
+  Send,
   Target,
   SquareKanban,
   Wallet,
@@ -59,6 +60,8 @@ const SECOES: { titulo: string; itens: ItemMenu[] }[] = [
     itens: [
       { href: "/painel/financeiro", label: "Financeiro", icone: Wallet },
       { href: "/painel/dashboard", label: "Indicadores", icone: ChartNoAxesColumn },
+      // v22: prospecção ativa no WhatsApp (Motor Outbound). Só sócios e titulares (as rotas /api/outbound conferem).
+      { href: "/painel/prospeccao/outbound", label: "Prospecção", icone: Send, cargos: ["socio", "advogado"] },
       // v11: só sócios e advogados titulares (RLS e Edge Function conferem de novo).
       { href: "/painel/prospeccao", label: "Prospecção (CNPJ)", icone: Landmark, cargos: ["socio", "advogado"] },
     ],
@@ -91,6 +94,11 @@ function estaAtivo(pathname: string, href: string) {
   return href === "/painel" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** Item ativo = o mais específico (em /painel/prospeccao/outbound, "Prospecção", não "Prospecção (CNPJ)"). */
+function itemAtivo(pathname: string, itens: ItemMenu[]): ItemMenu | undefined {
+  return itens.filter((i) => estaAtivo(pathname, i.href)).sort((a, b) => b.href.length - a.href.length)[0];
+}
+
 /** Miolo do menu (seções, perfil e Sair): o mesmo na barra fixa do desktop e na gaveta do celular. */
 function ConteudoMenu({ perfil, pathname, onSair, onNavegar }: {
   perfil: Advogado;
@@ -99,6 +107,7 @@ function ConteudoMenu({ perfil, pathname, onSair, onNavegar }: {
   onNavegar?: () => void;
 }) {
   const secoes = secoesDo(perfil.cargo);
+  const hrefAtivo = itemAtivo(pathname, secoes.flatMap((s) => s.itens))?.href;
   return (
     <>
       {perfil.cargo === "desenvolvedor" && (
@@ -113,7 +122,7 @@ function ConteudoMenu({ perfil, pathname, onSair, onNavegar }: {
             <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-navy-400">{secao.titulo}</p>
             <div className="space-y-0.5">
               {secao.itens.map(({ href, label, icone: Icone }) => {
-                const ativo = estaAtivo(pathname, href);
+                const ativo = href === hrefAtivo;
                 return (
                   <Link
                     key={href}
@@ -183,7 +192,7 @@ export function Sidebar({ perfil, onSair }: { perfil: Advogado; onSair: () => vo
   const [aberto, setAberto] = useState(false);
   const botaoFechar = useRef<HTMLButtonElement>(null);
   const botaoAbrir = useRef<HTMLButtonElement>(null);
-  const titulo = secoesDo(perfil.cargo).flatMap((s) => s.itens).find((i) => estaAtivo(pathname, i.href))?.label ?? "CRM";
+  const titulo = itemAtivo(pathname, secoesDo(perfil.cargo).flatMap((s) => s.itens))?.label ?? "CRM";
 
   useEffect(() => {
     if (!aberto) return;

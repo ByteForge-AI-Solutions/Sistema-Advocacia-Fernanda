@@ -1496,6 +1496,48 @@ for (const fn of fnsZero) {
 }
 ok(vazaFn.length === 0, `Marketing: nenhuma RPC sem argumentos devolve dado sigiloso (${fnsZero.length} conferidas)${vazaFn.length ? ": " + vazaFn.join(", ") : ""}`);
 
+console.log("\n8o. Prospecção Outbound (v22): lead do Motor vira ficha sem responsável; só a chave de servidor grava");
+const reV22 = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261208_v22_prospeccao_outbound.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+ok(reV22 === null, "v22 é reaplicável" + (reV22 ? " — " + reV22 : ""));
+const telOut = "5565991234567";
+const leadOut = (extra = {}) => JSON.stringify({ nome: "Lead Outbound Teste", telefone: telOut, empresa: "Empresa Fictícia",
+  segmento: "Comércio", campanha_nome: "Campanha <Teste>", primeira_resposta: "Tenho interesse. Meu CPF é 529.982.247-25", dados_extras: { cpf: "52998224725" }, ...extra });
+const recebe = async (lead, area = "tributario") => (await comoServico("SELECT crm_outbound_receber_lead($1::jsonb, $2) AS r", [lead, area]))[0].r;
+for (const quem of ["caio", "fernanda", "anon"]) {
+  ok((await como(quem, "SELECT crm_outbound_receber_lead($1::jsonb, 'tributario')", [leadOut()])).erro !== null, `${quem} não chama a RPC do webhook outbound`);
+}
+const r1 = await recebe(leadOut());
+ok(r1.ok === true && r1.nova === true && !!r1.ficha_id, "Lead novo vira ficha");
+const fOut = (await db.query("SELECT * FROM fichas_clientes WHERE id = $1", [r1.ficha_id])).rows[0];
+ok(fOut.origem_cadastro === "outbound" && fOut.advogado_id === null && fOut.area_identificada === "tributario" && fOut.telefone === telOut,
+  "Ficha outbound: sem responsável, na área configurada, com o telefone E.164");
+ok(fOut.proxima_acao && fOut.proxima_acao_em, "Ficha nasce com próxima ação (regra de ouro)");
+ok(!/529\.?982\.?247-?25|52998224725/.test(fOut.resumo_fatos) && /Primeira resposta/.test(fOut.resumo_fatos), "Resumo traz a resposta sem o CPF (LGPD) e sem os dados_extras");
+const atrOut = (await db.query("SELECT canal, utm_campaign FROM crm_atribuicao_leads WHERE ficha_id = $1", [r1.ficha_id])).rows[0];
+ok(atrOut?.canal === "outbound" && atrOut.utm_campaign === "Campanha Teste", "Atribuição: canal outbound com a campanha (sem < >)");
+const r2 = await recebe(leadOut());
+ok(r2.ok === true && r2.nova === false && r2.ficha_id === r1.ficha_id, "Reenvio do Motor (reenviar_crm) não duplica a ficha");
+const msgsOut = (await db.query("SELECT conteudo FROM crm_outbound_mensagens WHERE ficha_id = $1", [r1.ficha_id])).rows;
+ok(msgsOut.length === 1 && !/529\.?982/.test(msgsOut[0].conteudo), "Histórico: 1 mensagem, sem duplicar e sem CPF");
+await recebe(leadOut({ primeira_resposta: "Pode me ligar amanhã?" }));
+ok((await db.query("SELECT count(*)::int AS n FROM crm_outbound_mensagens WHERE ficha_id = $1", [r1.ficha_id])).rows[0].n === 2, "Nova resposta do mesmo lead soma ao histórico da ficha ativa");
+const antesBot = (await db.query("SELECT count(*)::int AS n FROM fichas_clientes")).rows[0].n;
+const rBot = await recebe(leadOut({ telefone: "5566900000000" }));
+ok(rBot.ok === true && rBot.nova === false && (await db.query("SELECT count(*)::int AS n FROM fichas_clientes")).rows[0].n === antesBot,
+  "Telefone com ficha ativa do atendimento receptivo: não cria outra (só registra a mensagem)");
+ok((await recebe(leadOut({ telefone: "556533334444" }))).motivo === "telefone_invalido", "Telefone fora do padrão 55 + DDD + 9 dígitos é recusado");
+ok((await recebe(leadOut(), "outra")).motivo === "area_invalida", "Área fora das 6 canônicas é recusada");
+ok(ids(await como("caio", "SELECT id FROM fichas_clientes WHERE id = $1", [r1.ficha_id])).has(r1.ficha_id), "Titular da área (Caio) vê a ficha outbound na fila");
+ok(ids(await como("fernanda", "SELECT id FROM fichas_clientes WHERE id = $1", [r1.ficha_id])).has(r1.ficha_id), "Sócia vê a ficha outbound");
+ok((await como("karolina", "SELECT id FROM fichas_clientes WHERE id = $1", [r1.ficha_id])).rows.length === 0, "Titular de outra área não vê");
+ok((await como("caio", "SELECT conteudo FROM crm_outbound_mensagens WHERE ficha_id = $1", [r1.ficha_id])).rows.length === 2, "Titular da área lê o histórico");
+for (const quem of ["karolina", "mkt", "dev", "anon"]) {
+  ok((await como(quem, "SELECT conteudo FROM crm_outbound_mensagens")).rows.length === 0, `${quem} não lê o histórico outbound`);
+}
+ok((await como("caio", "INSERT INTO crm_outbound_mensagens (ficha_id, conteudo) VALUES ($1, 'forjada')", [r1.ficha_id])).erro !== null, "Ninguém grava histórico direto pela API");
+ok((await como("caio", "UPDATE fichas_clientes SET origem_cadastro = 'outbound' WHERE id = $1", [f.caio])).erro !== null, "O CRM não forja a origem outbound");
+
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;
 ok(semRls.length === 0, `Todas as tabelas do public com RLS${semRls.length ? ": faltam " + semRls.map((r) => r.relname).join(", ") : ""}`);

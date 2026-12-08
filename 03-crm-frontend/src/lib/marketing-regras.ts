@@ -29,8 +29,8 @@ export function rotaPermitidaMarketing(pathname: string): boolean {
   return [ROTA_MARKETING, ROTA_LEADS, ROTA_KANBAN].some((r) => pathname === r || pathname.startsWith(`${r}/`));
 }
 
-export type Canal = "meta_ads" | "google_ads" | "formulario" | "indicacao" | "organico" | "manual";
-export const CANAIS: Canal[] = ["meta_ads", "google_ads", "formulario", "indicacao", "organico", "manual"];
+export type Canal = "meta_ads" | "google_ads" | "formulario" | "indicacao" | "organico" | "manual" | "outbound";
+export const CANAIS: Canal[] = ["meta_ads", "google_ads", "formulario", "indicacao", "outbound", "organico", "manual"];
 export const CANAL_INFO: Record<Canal, { label: string; descricao: string }> = {
   meta_ads: { label: "Meta Ads", descricao: "Anúncio Click-to-WhatsApp (Facebook/Instagram)" },
   google_ads: { label: "Google Ads", descricao: "Clique na landing page com código [Ref]" },
@@ -38,6 +38,7 @@ export const CANAL_INFO: Record<Canal, { label: string; descricao: string }> = {
   indicacao: { label: "Indicação", descricao: "Lead cadastrado no CRM com origem de indicação (v16)" },
   organico: { label: "Bot orgânico", descricao: "Chegou ao WhatsApp sem anúncio identificado" },
   manual: { label: "Cadastro manual", descricao: "Cadastrado pela equipe no CRM" },
+  outbound: { label: "Prospecção Outbound", descricao: "Respondeu a uma campanha ativa no WhatsApp (Motor Outbound, v22)" },
 };
 export function isCanal(v: unknown): v is Canal {
   return typeof v === "string" && (CANAIS as string[]).includes(v);
