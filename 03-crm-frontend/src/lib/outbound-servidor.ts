@@ -13,7 +13,7 @@
  * https://<ref-do-motor>.supabase.co/functions/v1/api-crm-bridge) e OUTBOUND_API_KEY (mob_<org>_<segredo>).
  */
 import { createClient } from "@supabase/supabase-js";
-import { podeUsarOutbound } from "@/lib/outbound-regras";
+import { normalizarTelefoneE164, podeUsarOutbound } from "@/lib/outbound-regras";
 
 const PRAZO_MOTOR_MS = 30_000;
 // Lote de 1.000 leads com colunas extras (o navegador divide em até 3 MB; ver dividirEmLotes).
@@ -76,6 +76,12 @@ function configuracaoMotor(): { base: string; chave: string } {
 
 /** Repassa ao Motor e devolve a resposta dele (status e JSON). 401 do Motor = chave do escritório recusada. */
 export async function chamarMotor(metodo: "GET" | "POST" | "PATCH", caminho: string, corpo?: unknown): Promise<Response> {
+  const { status, json } = await chamarMotorJson(metodo, caminho, corpo);
+  return respostaJson(json, status);
+}
+
+/** Igual a chamarMotor, mas devolve o JSON para a rota filtrar antes de responder ao navegador. */
+export async function chamarMotorJson(metodo: "GET" | "POST" | "PATCH", caminho: string, corpo?: unknown): Promise<{ status: number; json: object }> {
   const { base, chave } = configuracaoMotor();
   let r: Response;
   try {
@@ -98,7 +104,64 @@ export async function chamarMotor(metodo: "GET" | "POST" | "PATCH", caminho: str
   }
   if (r.status === 401) throw new ErroRota(502, "motor_chave_invalida", "O Motor Outbound recusou a chave do escritório.");
   if (json === null || typeof json !== "object") throw new ErroRota(502, "motor_indisponivel", `Resposta inesperada do Motor (HTTP ${r.status}).`);
-  return respostaJson(json, r.status);
+  return { status: r.status, json };
+}
+
+/** JWT da sessão (já conferido por autenticar). */
+export function tokenDe(req: Request): string {
+  const m = /^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(req.headers.get("authorization") ?? "");
+  if (!m) throw new ErroRota(401, "nao_autenticado", "Sessão ausente.");
+  return m[1];
+}
+
+/**
+ * OAB/LGPD (v23): o envio individual respeita o "Não contatar" do CRM. Consulta com o JWT do usuário
+ * (RLS): o sócio enxerga o escritório; o titular, a própria carteira e as fichas sem responsável da
+ * área. O Motor ainda bloqueia quem pediu opt-out no WhatsApp. Erro inesperado fecha o envio.
+ */
+export async function contatoBloqueadoNoCrm(token: string, telefone: string): Promise<boolean> {
+  const tel = normalizarTelefoneE164(telefone);
+  if (!tel.ok) return false;
+  const antigo = tel.telefone.slice(0, 4) + tel.telefone.slice(5); // wa_id sem o nono dígito
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anon) throw new ErroRota(500, "erro_interno", "Supabase não configurado.");
+  const sb = createClient(url, anon, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data, error } = await sb.from("fichas_clientes").select("id").in("telefone", [tel.telefone, antigo]).eq("nao_contatar", true).limit(1);
+  if (error) {
+    if (error.code === "42703") return false; // sem a v6 não existe "Não contatar"
+    throw new ErroRota(503, "crm_indisponivel", "Não foi possível conferir o Não contatar.");
+  }
+  return (data ?? []).length > 0;
+}
+
+// Limite de envios individuais por usuário (memória da instância: defesa contra clique repetido e
+// script com sessão roubada; o Motor e a Meta têm limites próprios).
+const JANELA_ENVIO_MS = 10 * 60 * 1000;
+export const MAX_ENVIOS_JANELA = 30;
+const envios = new Map<string, number[]>();
+
+/** Chave do usuário: o `sub` do JWT (a assinatura já foi conferida pelo PostgREST em autenticar). */
+function usuarioDoToken(token: string): string {
+  try {
+    const p = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")) as { sub?: unknown };
+    if (typeof p.sub === "string" && p.sub) return p.sub;
+  } catch {
+    // cai no token inteiro
+  }
+  return token.slice(-32);
+}
+
+export function registrarEnvio(token: string, agora = Date.now()): void {
+  const chave = usuarioDoToken(token);
+  const recentes = (envios.get(chave) ?? []).filter((t) => agora - t < JANELA_ENVIO_MS);
+  if (recentes.length >= MAX_ENVIOS_JANELA) throw new ErroRota(429, "limite_envios", "Muitos envios individuais em pouco tempo.");
+  recentes.push(agora);
+  if (!envios.has(chave) && envios.size >= 5000) envios.delete(envios.keys().next().value!);
+  envios.set(chave, recentes);
 }
 
 /** Corpo JSON com limite de tamanho. */

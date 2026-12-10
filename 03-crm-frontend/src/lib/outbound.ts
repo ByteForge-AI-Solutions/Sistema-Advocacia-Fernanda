@@ -6,10 +6,13 @@ import {
   dividirEmLotes,
   lerCsv,
   mensagemErro,
+  normalizarCatalogo,
   somarResultados,
   type AcaoCampanha,
   type CampanhaOutbound,
   type CorpoErro,
+  type EnvioTemplate,
+  type HistoricoMotor,
   type LeadImportacao,
   type NovaCampanha,
   type ResultadoImportacao,
@@ -23,9 +26,11 @@ import { lerXlsx } from "@/lib/xlsx-leitor";
  */
 export class ErroOutbound extends Error {
   readonly status: number;
-  constructor(status: number, mensagem: string) {
+  readonly codigo: string | null;
+  constructor(status: number, mensagem: string, codigo: string | null = null) {
     super(mensagem);
     this.status = status;
+    this.codigo = codigo;
   }
 }
 
@@ -50,11 +55,40 @@ async function chamar<T>(metodo: "GET" | "POST" | "PATCH", caminho: string, corp
   } catch {
     json = null;
   }
-  if (!r.ok) throw new ErroOutbound(r.status, mensagemErro(r.status, json as CorpoErro | null));
+  if (!r.ok) {
+    const corpo = json as CorpoErro | null;
+    throw new ErroOutbound(r.status, mensagemErro(r.status, corpo), corpo?.erro?.codigo ?? null);
+  }
   return json as T;
 }
 
 export const buscarResumoOutbound = () => chamar<ResumoOutbound>("GET", "resumo");
+
+/** v23: catálogo dos templates aprovados na Meta (GET /templates do Motor), já validado e ordenado. */
+export const buscarCatalogoTemplates = () => chamar<unknown>("GET", "templates").then(normalizarCatalogo);
+
+export interface ResultadoEnvioTemplate {
+  ok: true;
+  wamid: string;
+  template: string;
+  telefone: string;
+  lead_id: string | null;
+  variaveis: Record<string, string>;
+  historico_registrado: boolean;
+}
+
+/** v23: envio individual de um template (a rota confere sessão, cargo, "Não contatar" e o corpo). */
+export const enviarTemplateIndividual = (envio: EnvioTemplate) => chamar<ResultadoEnvioTemplate>("POST", "templates/enviar", envio);
+
+/** v23: conversa do telefone no Motor; null se o número não é lead de nenhuma campanha. */
+export async function buscarHistoricoMotor(telefone: string): Promise<HistoricoMotor | null> {
+  try {
+    return await chamar<HistoricoMotor>("GET", `historico?${new URLSearchParams({ telefone })}`);
+  } catch (e) {
+    if (e instanceof ErroOutbound && e.codigo === "lead_nao_encontrado") return null;
+    throw e;
+  }
+}
 
 export const criarCampanhaOutbound = (dados: NovaCampanha) =>
   chamar<{ campanha: CampanhaOutbound }>("POST", "campanhas", dados).then((r) => r.campanha);

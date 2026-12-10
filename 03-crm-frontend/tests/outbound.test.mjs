@@ -1,4 +1,4 @@
-// Prospecção Outbound (v22): regras puras da tela e leitor de .xlsx. Dados fictícios.
+// Prospecção Outbound (v22 + catálogo, envio individual e histórico v23): regras puras e leitor de .xlsx. Dados fictícios.
 // Uso: node --test 03-crm-frontend/tests/outbound.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -20,6 +20,19 @@ import {
   validarNovaCampanha,
 } from "../src/lib/outbound-regras.ts";
 import { ErroPlanilha, indiceColuna, lerXlsx } from "../src/lib/xlsx-leitor.ts";
+import {
+  detectarColunasVariaveis,
+  exigenciasDaCampanha,
+  lerMapeamentoCampanha,
+  normalizarCatalogo,
+  previaTemplate,
+  primeiroNomeDe,
+  resumirHistoricoMotor,
+  tituloTemplate,
+  validarEnvioTemplate,
+  variaveisPadraoDoTemplate,
+} from "../src/lib/outbound-regras.ts";
+import { contemDocumentoPessoal } from "../src/lib/documento-regras.ts";
 
 test("telefone: mesmas regras do higienizarTelefoneBR do Motor (55 + DDD + 9 dígitos)", () => {
   const ok = (e, esperado) => assert.deepEqual(normalizarTelefoneE164(e), { ok: true, telefone: esperado }, String(e));
@@ -178,4 +191,152 @@ test("xlsx: arquivo inválido, limite de linhas e zip bomb", async () => {
   await assert.rejects(lerXlsx(bomba, 10), /grande demais/);
   assert.equal(indiceColuna("A1"), 0);
   assert.equal(indiceColuna("AB12"), 27);
+});
+
+// ------------------------------------------------------------------ v23
+// Igual ao CATALOGO_TEMPLATES do Motor (_shared/catalogo-templates.ts).
+const NOME = { posicao: 1, nome: "nome", descricao: "Primeiro nome do contato", campo_lead: "primeiro_nome" };
+const v = (posicao, nome, descricao) => ({ posicao, nome, descricao, campo_lead: null });
+const CATALOGO_MOTOR = { templates: [
+  { nome: "execucao_fiscal_contato_v8", categoria: "MARKETING", idioma: "pt_BR", uso: "primeiro_contato", descricao: "Primeiro contato ativo.", cadencia: null,
+    variaveis: [{ posicao: 1, nome: "empresa", descricao: "Razão social / nome da empresa", campo_lead: "empresa" }] },
+  { nome: "tributario_followup_24h_v2", categoria: "MARKETING", idioma: "pt_BR", uso: "cadencia", descricao: "Follow-up 24h sem resposta.", cadencia: { etapa: 1, horas_apos_contato: 24 }, variaveis: [NOME] },
+  { nome: "tributario_followup_48h_v2", categoria: "MARKETING", idioma: "pt_BR", uso: "cadencia", descricao: "Follow-up 48h sem resposta.", cadencia: { etapa: 2, horas_apos_contato: 48 }, variaveis: [NOME] },
+  { nome: "tributario_followup_72h_v2", categoria: "MARKETING", idioma: "pt_BR", uso: "cadencia", descricao: "Follow-up 72h convidando para reunião.", cadencia: { etapa: 3, horas_apos_contato: 72 }, variaveis: [NOME] },
+  { nome: "tributario_encerramento_v2", categoria: "MARKETING", idioma: "pt_BR", uso: "cadencia", descricao: "Encerramento cordial após 96h sem retorno.", cadencia: { etapa: 4, horas_apos_contato: 96 }, variaveis: [NOME] },
+  { nome: "tributario_confirmacao_reuniao_v2", categoria: "UTILITY", idioma: "pt_BR", uso: "reuniao", descricao: "Confirmação de reunião agendada.", cadencia: null,
+    variaveis: [NOME, v(2, "advogado", "Nome do advogado responsável"), v(3, "data", "Data da reunião (ex.: 12/12/2026)"), v(4, "horario", "Horário da reunião (ex.: 14h30)"), v(5, "link", "Link da videochamada")] },
+  { nome: "tributario_lembrete_24h_v2", categoria: "UTILITY", idioma: "pt_BR", uso: "reuniao", descricao: "Lembrete 24h antes da reunião.", cadencia: null,
+    variaveis: [NOME, v(2, "advogado", "Nome do advogado responsável"), v(3, "horario", "Horário da reunião")] },
+  { nome: "tributario_lembrete_1h_v2", categoria: "UTILITY", idioma: "pt_BR", uso: "reuniao", descricao: "Lembrete 1h antes da reunião.", cadencia: null,
+    variaveis: [NOME, v(2, "advogado", "Nome do advogado responsável"), v(3, "horario", "Horário da reunião"), v(4, "link", "Link da videochamada")] },
+  { nome: "tributario_reagendamento_v2", categoria: "MARKETING", idioma: "pt_BR", uso: "reuniao", descricao: "Reagendamento após ausência na reunião.", cadencia: null, variaveis: [NOME] },
+] };
+const catalogo = normalizarCatalogo(CATALOGO_MOTOR);
+const confirmacao = catalogo.find((x) => x.nome === "tributario_confirmacao_reuniao_v2");
+
+test("v23 catálogo: os 9 templates do Motor, em ordem de uso, com categoria e variáveis {{1}}..{{5}}", () => {
+  assert.equal(catalogo.length, 9);
+  assert.deepEqual(catalogo.map((x) => x.uso), ["primeiro_contato", "cadencia", "cadencia", "cadencia", "cadencia", "reuniao", "reuniao", "reuniao", "reuniao"]);
+  assert.deepEqual(catalogo.slice(1, 5).map((x) => x.cadencia.etapa), [1, 2, 3, 4]);
+  assert.deepEqual(confirmacao.variaveis.map((x) => x.posicao), [1, 2, 3, 4, 5]);
+  assert.equal(tituloTemplate(confirmacao), "Confirmação de reunião");
+  assert.ok(catalogo.every((x) => tituloTemplate(x) !== x.nome), "todo template tem rótulo amigável");
+  assert.equal(catalogo.filter((x) => x.categoria === "UTILITY").length, 3);
+});
+
+test("v23 catálogo: item fora do formato sai; resposta inesperada vira lista vazia", () => {
+  const r = normalizarCatalogo({ templates: [
+    { nome: "Nome Errado", categoria: "MARKETING", variaveis: [] },
+    { nome: "ok_1", categoria: "PROMO", variaveis: [] },
+    { nome: "ok_2", categoria: "UTILITY", variaveis: [{ posicao: 2, nome: "data" }] }, // buraco em {{1}}
+    { nome: "ok_3", categoria: "UTILITY", uso: "xyz", variaveis: [{ posicao: 1, nome: "data" }] },
+    { nome: "ok_3", categoria: "UTILITY", variaveis: [] },
+  ] });
+  assert.deepEqual(r.map((x) => x.nome), ["ok_3"]);
+  assert.equal(r[0].uso, "reuniao");
+  assert.deepEqual(normalizarCatalogo(null), []);
+  assert.deepEqual(normalizarCatalogo({ templates: "x" }), []);
+});
+
+test("v23 campanha: variáveis sugeridas seguem o template e batem com a quantidade exigida pelo Motor", () => {
+  const vars = variaveisPadraoDoTemplate(confirmacao);
+  assert.deepEqual(vars.map((x) => x.tipo), ["primeiro_nome", "fixo", "extra", "extra", "fixo"]);
+  const m = montarMapeamento([vars[0], { tipo: "fixo", valor: "Dra. Fernanda" }, vars[2], vars[3], { tipo: "fixo", valor: "https://meet.exemplo.com/x" }]);
+  assert.ok(m.ok);
+  assert.deepEqual(m.mapeamento, ["primeiro_nome", "fixo:Dra. Fernanda", "extras.data", "extras.horario", "fixo:https://meet.exemplo.com/x"]);
+  const base = { nome: "Reuniões", template_nome: confirmacao.nome, template_idioma: "pt_BR", variaveis_mapeamento: m.mapeamento, limite_diario: 10, lote_por_minuto: 5 };
+  assert.deepEqual(validarNovaCampanha(base, confirmacao), {});
+  assert.ok(validarNovaCampanha({ ...base, variaveis_mapeamento: ["primeiro_nome"] }, confirmacao).variaveis_mapeamento);
+  assert.ok(validarNovaCampanha({ ...base, template_nome: "" }, null).template_nome, "sem template do catálogo não cria");
+});
+
+test("v23 importação: colunas exigidas exatamente pelas variáveis do template; linha sem valor fica de fora", () => {
+  const campanha = { template_nome: confirmacao.nome, variaveis_mapeamento: ["primeiro_nome", "fixo:Dra. Fernanda", "extras.data", { campo: "extras.horario", padrao: "a combinar" }, "empresa"] };
+  assert.deepEqual(lerMapeamentoCampanha(campanha.variaveis_mapeamento).map((x) => x.fonte), ["primeiro_nome", "fixo", "extra", "extra", "empresa"]);
+  const exig = exigenciasDaCampanha(campanha, catalogo);
+  assert.deepEqual(exig.campos, [{ campo: "nome", variaveis: [1], obrigatorio: true }, { campo: "empresa", variaveis: [5], obrigatorio: true }]);
+  assert.deepEqual(exig.extras.map((x) => [x.chave, x.rotulo, x.obrigatorio]), [["data", "Data da reunião", true], ["horario", "Horário", false]]);
+  const tabela = [
+    ["Nome", "Celular", "Empresa", "Data reunião", "Horário", "CPF"],
+    ["Maria Souza", "(65) 99999-1234", "Empresa A", "12/12/2026", "14h", "52998224725"],
+    ["João Lima", "(65) 98888-1234", "Empresa B", "", "", ""],
+    ["Ana Reis", "(65) 97777-1234", "", "13/12/2026", "", ""],
+  ];
+  const colunas = detectarColunasVariaveis(tabela[0], exig);
+  assert.deepEqual(colunas, { data: 3, horario: 4 });
+  const p = prepararLeads(tabela, detectarColunas(tabela[0]), false, { exigencias: exig, colunasVariaveis: colunas });
+  assert.equal(p.leads.length, 1);
+  assert.deepEqual(p.leads[0].dados_extras, { data: "12/12/2026", horario: "14h" }, "a coluna vai com a chave exata do template");
+  assert.match(p.linhas[1].problema, /sem data da reunião \(\{\{3\}\}\)/);
+  assert.match(p.linhas[2].problema, /sem empresa \(\{\{5\}\}\)/);
+  const semColuna = prepararLeads(tabela, detectarColunas(tabela[0]), false, { exigencias: exig, colunasVariaveis: { data: null } });
+  assert.match(semColuna.linhas[0].problema, /coluna de \{\{3\}\} não escolhida/);
+  const cpfComoVariavel = prepararLeads(tabela, detectarColunas(tabela[0]), false, { exigencias: exig, colunasVariaveis: { data: 5 } });
+  assert.equal(cpfComoVariavel.leads.length, 0, "coluna de documento nunca vira variável (LGPD)");
+  // Sem exigências (campanha antiga), o comportamento da v22 continua.
+  assert.equal(prepararLeads(tabela, detectarColunas(tabela[0]), false).leads.length, 3);
+});
+
+test("v23 envio individual: corpo estrito, telefone E.164, variáveis do template, sem CPF/CNPJ", () => {
+  const ok = validarEnvioTemplate(
+    { template: confirmacao.nome, telefone: "(65) 99999-1234", variaveis: { advogado: " Dra.  Fernanda ", data: "12/12/2026", horario: "14h30", link: "https://meet.exemplo.com/abc", nome: "" } },
+    { template: confirmacao, contemDocumento: contemDocumentoPessoal, leadEncontrado: true },
+  );
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.envio, { template: confirmacao.nome, telefone: "5565999991234",
+    variaveis: { advogado: "Dra. Fernanda", data: "12/12/2026", horario: "14h30", link: "https://meet.exemplo.com/abc" } });
+  const semLead = validarEnvioTemplate({ template: confirmacao.nome, telefone: "65999991234", variaveis: { advogado: "x", data: "x", horario: "x", link: "https://a.b" } }, { template: confirmacao });
+  assert.ok(!semLead.ok && semLead.erros.var_nome, "número fora de campanha: o nome é obrigatório");
+  const ruins = [
+    [{ template: confirmacao.nome, telefone: "65999991234", lead_id: "x" }, "template"],
+    [{ template: "Nome Ruim", telefone: "65999991234" }, "template"],
+    [{ template: confirmacao.nome, telefone: "6533334444" }, "telefone"],
+    [{ template: confirmacao.nome, telefone: "65999991234", variaveis: { "x-y": "1" } }, "variaveis"],
+    [{ template: confirmacao.nome, telefone: "65999991234", variaveis: { data: 5 } }, "var_data"],
+    [{ template: confirmacao.nome, telefone: "65999991234", variaveis: { advogado: "CPF 529.982.247-25" } }, "var_advogado"],
+    [{ template: confirmacao.nome, telefone: "65999991234", variaveis: { link: "javascript:alert(1)" } }, "var_link"],
+    [{ template: confirmacao.nome, telefone: "65999991234", variaveis: { data: "x".repeat(1025) } }, "var_data"],
+  ];
+  for (const [corpo, campo] of ruins) {
+    const r = validarEnvioTemplate(corpo, { contemDocumento: contemDocumentoPessoal });
+    assert.ok(!r.ok && r.erros[campo], `${JSON.stringify(corpo).slice(0, 80)} → ${campo}`);
+  }
+  const outro = validarEnvioTemplate({ template: confirmacao.nome, telefone: "65999991234", variaveis: { empresa: "X" } }, { template: confirmacao });
+  assert.ok(!outro.ok && /não tem a variável/.test(outro.erros.variaveis), "variável de outro template é recusada");
+});
+
+test("v23 prévia: valores, campos do lead e pendências; com o corpo aprovado troca {{n}}", () => {
+  const p = previaTemplate(confirmacao, { advogado: "Dra. Fernanda", data: "12/12" }, { nome: primeiroNomeDe("Maria Souza") });
+  assert.equal(p.exata, false);
+  assert.deepEqual(p.linhas.map((l) => [l.valor, l.pendente]), [["Maria", false], ["Dra. Fernanda", false], ["12/12", false], ["(preencher)", true], ["(preencher)", true]]);
+  const comCorpo = { ...confirmacao, corpo: "Olá {{1}}, sua reunião com {{2}} é em {{3}} às {{4}}: {{5}}" };
+  assert.equal(previaTemplate(comCorpo, { advogado: "Dra. F", data: "12/12", horario: "14h", link: "https://m" }, { nome: "Maria" }).texto,
+    "Olá Maria, sua reunião com Dra. F é em 12/12 às 14h: https://m");
+});
+
+test("v23 histórico do Motor: só o que a tela usa (sem dados_extras, wamid nem ids internos)", () => {
+  const h = resumirHistoricoMotor({
+    lead: { id: "4f8b2c1a-9d3e-4a5b-8c7d-6e5f4a3b2c1d", organizacao_id: "org", nome: "Maria Souza", telefone_e164: "5565999991234", empresa: "Empresa A",
+      segmento: null, status: "respondido", dados_extras: { cpf: "52998224725" }, wamid: "wamid.X", campanha_nome: "C", campanha_template_nome: "execucao_fiscal_contato_v8" },
+    atendimento: { ia_pausada: true, ia_pausada_motivo: "encaminhado_crm", resumo_qualificacao: "Dívida PGFN", enviado_crm: true },
+    cadencia: { etapa: 1, ultimo_envio_em: null, encerrada_motivo: "resposta", proximo_template: null },
+    mensagens: [
+      { id: "m1", direcao: "saida", autor: "campanha", template_nome: "execucao_fiscal_contato_v8", conteudo: "[Template]", wamid: "wamid.Y", lida: true, created_at: "2026-12-09T12:00:00Z" },
+      { id: "m2", direcao: "entrada", autor: "lead", template_nome: null, conteudo: "Olá", wamid: null, lida: true, created_at: "2026-12-09T12:05:00Z" },
+      { id: "m3", direcao: "x", conteudo: "inválida" },
+    ],
+  });
+  const s = JSON.stringify(h);
+  assert.ok(!/52998224725|wamid|organizacao|dados_extras|telefone_e164/.test(s), s);
+  assert.equal(h.mensagens.length, 2);
+  assert.equal(h.atendimento.resumo_qualificacao, "Dívida PGFN");
+  assert.equal(resumirHistoricoMotor({ erro: {} }), null);
+});
+
+test("v23 erros: variáveis ausentes, opt-out, Não contatar e Motor sem as rotas novas", () => {
+  assert.equal(mensagemErro(422, { erro: { codigo: "variaveis_ausentes", faltando: ["data", "horario"] } }), "Preencha: Data da reunião, Horário.");
+  assert.match(mensagemErro(409, { erro: { codigo: "lead_optout" } }), /opt-out/);
+  assert.match(mensagemErro(409, { erro: { codigo: "nao_contatar" } }), /Não contatar/);
+  assert.match(mensagemErro(404, { erro: { codigo: "rota_nao_encontrada" } }), /Atualize o Motor/);
 });

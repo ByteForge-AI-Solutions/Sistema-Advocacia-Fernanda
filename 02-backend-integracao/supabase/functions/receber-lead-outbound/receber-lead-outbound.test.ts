@@ -1,9 +1,9 @@
-// Testes da Edge receber-lead-outbound (v22): contrato do Motor Outbound, token, limites e RPC.
+// Testes da Edge receber-lead-outbound (v22 + histórico da IA v23): contrato do Motor Outbound, token, limites e RPC.
 // Handler real com Deno e fetch simulados. Dados fictícios.
 // Uso: node --test 02-backend-integracao/supabase/functions/receber-lead-outbound/receber-lead-outbound.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { areaPadraoDe, validarPayload } from "./payload.ts";
+import { MAX_HISTORICO, areaPadraoDe, normalizarHistorico, validarPayload } from "./payload.ts";
 
 type Handler = (req: Request) => Promise<Response>;
 const TOKEN = "token-outbound-ficticio-0123456789abcdef";
@@ -115,7 +115,8 @@ test("webhook: sem token configurado (ou curto) a função fica fechada", async 
 
 test("webhook: método, tamanho, JSON e payload inválidos", async () => {
   assert.equal((await handler!(new Request("https://edge/receber-lead-outbound", { method: "GET" }))).status, 405);
-  assert.equal((await post("x".repeat(70 * 1024), { "content-length": String(70 * 1024) })).status, 413);
+  const grande = 2 * 1024 * 1024 + 1;
+  assert.equal((await post("x".repeat(grande), { "content-length": String(grande) })).status, 413);
   assert.equal((await post("{nao é json")).status, 400);
   assert.equal((await post({ ...PAYLOAD_MOTOR, telefone: "123" })).status, 422);
 });
@@ -131,4 +132,63 @@ test("webhook: limite do banco vira 429; banco fora do ar vira 503 (o Motor reen
   } finally {
     respostaRpc = () => new Response(JSON.stringify({ ok: true, ficha_id: "x", nova: true }), { status: 200 });
   }
+});
+
+// v23: aviso do Motor com o agente de IA (Cláudia) — exatamente o montarPayloadHandoff do Motor.
+const PAYLOAD_IA = {
+  ...PAYLOAD_MOTOR,
+  lead_id: "4f8b2c1a-9d3e-4a5b-8c7d-6e5f4a3b2c1d",
+  origem: "agente_ia",
+  resumo_qualificacao: "Dívida na PGFN, decisor, quer parcelar.",
+  historico: [
+    { direcao: "saida", autor: "campanha", template_nome: "execucao_fiscal_contato_v8", conteudo: "[Template execucao_fiscal_contato_v8]", created_at: "2026-12-09T12:00:00.000Z" },
+    { direcao: "entrada", autor: "lead", template_nome: null, conteudo: "Olá, quero saber mais", created_at: "2026-12-09T12:05:00.000Z" },
+    { direcao: "saida", autor: "ia", template_nome: null, conteudo: "Sou a Cláudia. A dívida é federal?", created_at: "2026-12-09T12:05:30.000Z" },
+  ],
+};
+
+test("v23: aceita lead_id, origem, resumo e histórico e repassa ao banco", async () => {
+  const r = validarPayload(PAYLOAD_IA, "tributario");
+  assert.ok(r.ok);
+  if (r.ok) {
+    assert.equal(r.lead.lead_id, PAYLOAD_IA.lead_id);
+    assert.equal(r.lead.origem, "agente_ia");
+    assert.equal(r.lead.resumo_qualificacao, "Dívida na PGFN, decisor, quer parcelar.");
+    assert.equal(r.lead.historico.length, 3);
+    assert.deepEqual(r.lead.historico[2], { direcao: "saida", autor: "ia", template_nome: null, conteudo: "Sou a Cláudia. A dívida é federal?", created_at: "2026-12-09T12:05:30.000Z" });
+  }
+  saidas.length = 0;
+  assert.equal((await post(PAYLOAD_IA)).status, 200);
+  const enviado = JSON.parse(String(saidas[0].init.body));
+  assert.equal(enviado.p_lead.historico.length, 3);
+  assert.equal(enviado.p_lead.origem, "agente_ia");
+  assert.equal(enviado.p_lead.dados_extras, undefined, "dados_extras continua fora do banco");
+});
+
+test("v23: aviso antigo do Motor (sem os campos novos) continua aceito", () => {
+  const r = validarPayload(PAYLOAD_MOTOR, "tributario");
+  assert.ok(r.ok && r.lead.lead_id === null && r.lead.origem === null && r.lead.resumo_qualificacao === null && r.lead.historico.length === 0);
+});
+
+test("v23: tipos errados no topo recusam; itens ruins do histórico são descartados sem derrubar o aviso", () => {
+  assert.equal(validarPayload({ ...PAYLOAD_IA, lead_id: "123" }, "tributario").ok, false);
+  assert.equal(validarPayload({ ...PAYLOAD_IA, historico: "texto" }, "tributario").ok, false);
+  assert.equal(validarPayload({ ...PAYLOAD_IA, resumo_qualificacao: 5 }, "tributario").ok, false);
+  const futuro = validarPayload({ ...PAYLOAD_IA, origem: "origem_nova_do_motor" }, "tributario");
+  assert.ok(futuro.ok && futuro.lead.origem === null, "origem desconhecida não derruba o aviso");
+  const h = normalizarHistorico([
+    null, "x", [1],
+    { direcao: "entrada", conteudo: "   " },
+    { direcao: "lado", conteudo: "sem direção válida" },
+    { direcao: "saida", autor: "lead", conteudo: "autor manda na direção", created_at: "ontem" },
+    { direcao: "entrada", autor: "hacker", template_nome: "<script>", conteudo: "x".repeat(5000), created_at: "2026-12-09T12:00:00Z" },
+  ]);
+  assert.equal(h.length, 2);
+  assert.deepEqual([h[0].direcao, h[0].autor, h[0].created_at], ["entrada", "lead", null]);
+  assert.deepEqual([h[1].direcao, h[1].autor, h[1].template_nome, h[1].conteudo.length], ["entrada", null, null, 4096]);
+  const longo = normalizarHistorico(Array.from({ length: MAX_HISTORICO + 20 }, (_, i) => ({ direcao: "entrada", autor: "lead", conteudo: `m${i}` })));
+  assert.equal(longo.length, MAX_HISTORICO);
+  assert.equal(longo.at(-1)!.conteudo, `m${MAX_HISTORICO + 19}`, "ficam as mensagens mais recentes");
+  const resumo = validarPayload({ ...PAYLOAD_IA, resumo_qualificacao: "r".repeat(9000) }, "tributario");
+  assert.ok(resumo.ok && resumo.lead.resumo_qualificacao!.length === 4000, "resumo longo é cortado, não recusado");
 });

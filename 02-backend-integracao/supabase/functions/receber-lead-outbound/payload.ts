@@ -4,7 +4,16 @@
  *   POST <crm_webhook_url>
  *   x-outbound-webhook-token: <crm_webhook_token>
  *   { "nome", "telefone" (55 + DDD + 9 dígitos), "empresa" | null, "segmento" | null,
- *     "campanha_nome", "primeira_resposta", "dados_extras": { ... } }
+ *     "campanha_nome", "primeira_resposta", "dados_extras": { ... },
+ *     // v23 (Motor com agente de IA "Cláudia"):
+ *     "lead_id" (uuid), "origem" (resposta_lead | agente_ia | falha_agente_ia | reenvio_manual),
+ *     "resumo_qualificacao" | null,
+ *     "historico": [ { "direcao", "autor" (lead | ia | operador | campanha | cadencia | crm) | null,
+ *                      "template_nome" | null, "conteudo", "created_at" } ] }
+ *
+ * O histórico é tolerante item a item: mensagem fora do contrato é descartada (ou perde só o campo
+ * inválido), nunca derruba o aviso — perder o lead é pior que perder uma linha da conversa. Ficam as
+ * últimas MAX_HISTORICO mensagens; textos longos são cortados. O banco limpa CPF/CNPJ de novo.
  *
  * Funções puras (testáveis no Node). Chaves desconhecidas são ignoradas, para uma versão nova do Motor
  * não derrubar o repasse; os tipos das chaves conhecidas são conferidos. `dados_extras` (colunas livres
@@ -13,6 +22,23 @@
 export const AREAS_JURIDICAS = ["trabalhista", "empresarial", "civil", "cartorario_reurb", "previdenciario", "tributario"] as const;
 export type AreaJuridica = (typeof AREAS_JURIDICAS)[number];
 
+export const AUTORES_MENSAGEM = ["lead", "ia", "operador", "campanha", "cadencia", "crm"] as const;
+export type AutorMensagem = (typeof AUTORES_MENSAGEM)[number];
+export const ORIGENS_AVISO = ["resposta_lead", "agente_ia", "falha_agente_ia", "reenvio_manual"] as const;
+export type OrigemAviso = (typeof ORIGENS_AVISO)[number];
+
+export const MAX_HISTORICO = 300;
+const MAX_CONTEUDO = 4096;
+const MAX_RESUMO = 4000;
+
+export interface MensagemHistorico {
+  direcao: "entrada" | "saida";
+  autor: AutorMensagem | null;
+  template_nome: string | null;
+  conteudo: string;
+  created_at: string | null;
+}
+
 export interface LeadOutbound {
   nome: string;
   telefone: string;
@@ -20,6 +46,11 @@ export interface LeadOutbound {
   segmento: string | null;
   campanha_nome: string;
   primeira_resposta: string;
+  // v23
+  lead_id: string | null;
+  origem: OrigemAviso | null;
+  resumo_qualificacao: string | null;
+  historico: MensagemHistorico[];
 }
 
 export type ResultadoPayload =
@@ -27,6 +58,9 @@ export type ResultadoPayload =
   | { ok: false; erro: string };
 
 const TELEFONE_E164_BR = /^55[1-9][0-9]9[0-9]{8}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TEMPLATE = /^[a-z0-9_]{1,512}$/;
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
 
 export function ehAreaJuridica(v: unknown): v is AreaJuridica {
   return typeof v === "string" && (AREAS_JURIDICAS as readonly string[]).includes(v);
@@ -63,10 +97,51 @@ export function validarPayload(corpo: unknown, areaPadrao: AreaJuridica): Result
       const pedida = (extras as Record<string, unknown>).area_juridica;
       if (typeof pedida === "string" && ehAreaJuridica(pedida.trim().toLowerCase())) area = pedida.trim().toLowerCase() as AreaJuridica;
     }
-    return { ok: true, lead: { nome, telefone, empresa, segmento, campanha_nome, primeira_resposta }, area };
+    const lead_id = texto(c.lead_id, 64, "lead_id", false);
+    if (lead_id !== null && !UUID.test(lead_id)) return { ok: false, erro: "lead_id deve ser um uuid" };
+    // Origem nova de uma versão futura do Motor não derruba o aviso: só não é gravada.
+    const origemBruta = texto(c.origem, 64, "origem", false);
+    const origem = (ORIGENS_AVISO as readonly string[]).includes(origemBruta ?? "") ? (origemBruta as OrigemAviso) : null;
+    if (c.resumo_qualificacao !== null && c.resumo_qualificacao !== undefined && typeof c.resumo_qualificacao !== "string") {
+      return { ok: false, erro: "resumo_qualificacao deve ser texto" };
+    }
+    const resumo_qualificacao = typeof c.resumo_qualificacao === "string" && c.resumo_qualificacao.trim()
+      ? c.resumo_qualificacao.trim().slice(0, MAX_RESUMO)
+      : null;
+    if (c.historico !== null && c.historico !== undefined && !Array.isArray(c.historico)) return { ok: false, erro: "historico deve ser uma lista" };
+    const historico = normalizarHistorico(Array.isArray(c.historico) ? c.historico : []);
+
+    return {
+      ok: true,
+      lead: { nome, telefone, empresa, segmento, campanha_nome, primeira_resposta, lead_id, origem, resumo_qualificacao, historico },
+      area,
+    };
   } catch (e) {
     return { ok: false, erro: (e as Error).message };
   }
+}
+
+/**
+ * Conversa do Motor → só as mensagens no contrato. Autor fora da lista vira null (a direção decide);
+ * template e data inválidos viram null; sem direção válida ou sem texto, a mensagem sai. Mantém as
+ * últimas MAX_HISTORICO (as mais recentes importam mais para quem vai atender).
+ */
+export function normalizarHistorico(itens: unknown[]): MensagemHistorico[] {
+  const saida: MensagemHistorico[] = [];
+  for (const bruto of itens) {
+    if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) continue;
+    const m = bruto as Record<string, unknown>;
+    const autor = (AUTORES_MENSAGEM as readonly unknown[]).includes(m.autor) ? (m.autor as AutorMensagem) : null;
+    const direcao = autor === "lead" ? "entrada" : autor ? "saida" : m.direcao === "entrada" || m.direcao === "saida" ? m.direcao : null;
+    if (!direcao || typeof m.conteudo !== "string" || !m.conteudo.trim()) continue;
+    const template_nome = typeof m.template_nome === "string" && TEMPLATE.test(m.template_nome) ? m.template_nome : null;
+    let created_at: string | null = null;
+    if (typeof m.created_at === "string" && m.created_at.length <= 40 && DATA_ISO.test(m.created_at) && !Number.isNaN(Date.parse(m.created_at))) {
+      created_at = m.created_at;
+    }
+    saida.push({ direcao, autor, template_nome, conteudo: m.conteudo.slice(0, MAX_CONTEUDO), created_at });
+  }
+  return saida.slice(-MAX_HISTORICO);
 }
 
 /** Área padrão das fichas outbound (secret OUTBOUND_AREA_PADRAO). Valor inválido ou vazio: tributário. */

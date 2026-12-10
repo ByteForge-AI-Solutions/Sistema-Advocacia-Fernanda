@@ -14,6 +14,10 @@
  * Secrets: OUTBOUND_WEBHOOK_TOKEN (obrigatório, 32+ caracteres: sem ele, ou mais curto, a função recusa
  * tudo, como os demais webhooks desde a v21) e OUTBOUND_AREA_PADRAO (opcional; padrão "tributario").
  *
+ * v23: o aviso traz também lead_id, origem, resumo_qualificacao e o histórico completo da conversa
+ * (agente de IA "Cláudia"); a RPC grava a conversa em crm_outbound_mensagens e o resumo em
+ * crm_outbound_leads (migração 20261210_v23_outbound_historico_ia.sql).
+ *
  * Respostas: 200 = gravado (o Motor marca enviado_crm); 4xx/5xx = o Motor desfaz a marca e o lead pode
  * ser reenviado pelo próprio Motor ("reenviar_crm").
  */
@@ -21,7 +25,8 @@ import { bloqueado, ipDe, registrarFalha } from "../_shared/limite-falhas.ts";
 import { corpoGrandeDemais, lerCorpoLimitado } from "../_shared/rede-segura.ts";
 import { areaPadraoDe, validarPayload } from "./payload.ts";
 
-const MAX_PEDIDO = 64 * 1024;
+// v23: o aviso traz a conversa inteira (até 300 mensagens de até 4.096 caracteres).
+const MAX_PEDIDO = 2 * 1024 * 1024;
 const MIN_TOKEN = 32;
 
 function env(chave: string): string {

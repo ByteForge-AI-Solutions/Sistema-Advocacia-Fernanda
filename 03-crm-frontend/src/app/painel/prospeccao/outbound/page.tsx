@@ -4,22 +4,36 @@ import { useCallback, useEffect, useState } from "react";
 import { CircleAlert, LoaderCircle, RefreshCw, Send, ShieldAlert, TriangleAlert } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { CartoesMetricas } from "@/components/prospeccao-outbound/cartoes-metricas";
+import { EnviarTemplateIndividual } from "@/components/prospeccao-outbound/enviar-template-individual";
 import { ImportarPlanilha } from "@/components/prospeccao-outbound/importar-planilha";
 import { NovaCampanhaForm } from "@/components/prospeccao-outbound/nova-campanha-form";
 import { TabelaCampanhas } from "@/components/prospeccao-outbound/tabela-campanhas";
 import { Toast } from "@/components/toast";
-import { alterarCampanhaOutbound, buscarResumoOutbound } from "@/lib/outbound";
-import { fmtNum, podeUsarOutbound, type AcaoCampanha, type CampanhaOutbound, type ResumoOutbound } from "@/lib/outbound-regras";
+import { alterarCampanhaOutbound, buscarCatalogoTemplates, buscarResumoOutbound } from "@/lib/outbound";
+import {
+  fmtNum,
+  podeUsarOutbound,
+  tituloTemplate,
+  type AcaoCampanha,
+  type CampanhaOutbound,
+  type ResumoOutbound,
+  type TemplateCatalogo,
+} from "@/lib/outbound-regras";
 
-const CONFIRMACAO: Partial<Record<AcaoCampanha, (c: CampanhaOutbound) => string>> = {
-  iniciar: (c) =>
-    `Iniciar o disparo de "${c.nome}"?\n\nO Motor envia o template "${c.template_nome}" pelo WhatsApp oficial para ${fmtNum.format(c.total_leads)} lead(s), ` +
+const CONFIRMACAO: Partial<Record<AcaoCampanha, (c: CampanhaOutbound, catalogo: TemplateCatalogo[]) => string>> = {
+  iniciar: (c, catalogo) =>
+    `Iniciar o disparo de "${c.nome}"?\n\nO Motor envia o template "${nomeTemplate(c.template_nome, catalogo)}" pelo WhatsApp oficial para ${fmtNum.format(c.total_leads)} lead(s), ` +
     `no ritmo de ${c.lote_por_minuto}/min e até ${fmtNum.format(c.limite_diario)}/dia, só em horário comercial.`,
   concluir: (c) => `Concluir "${c.nome}"? Os envios pendentes param e a campanha não poderá ser reiniciada nem receber novos leads.`,
 };
 
+const nomeTemplate = (nome: string, catalogo: TemplateCatalogo[]) => {
+  const t = catalogo.find((x) => x.nome === nome);
+  return t ? tituloTemplate(t) : nome;
+};
+
 /**
- * Prospecção ativa no WhatsApp (Motor Outbound, v22). Só sócios e advogados titulares; as rotas
+ * Prospecção ativa no WhatsApp (Motor Outbound, v22; catálogo de templates e envio individual na v23). Só sócios e advogados titulares; as rotas
  * /api/outbound conferem a sessão e o cargo de novo. Quem responde vira ficha na fila (Edge
  * receber-lead-outbound), com o selo "Prospecção Outbound".
  */
@@ -34,6 +48,37 @@ export default function ProspeccaoOutboundPage() {
   const [erroAcao, setErroAcao] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const fecharAviso = useCallback(() => setAviso(null), []);
+  // v23: catálogo dos templates (GET /templates), carregado à parte: falhar aqui não esconde as campanhas.
+  const [catalogo, setCatalogo] = useState<TemplateCatalogo[]>([]);
+  const [carregandoCatalogo, setCarregandoCatalogo] = useState(true);
+  const [erroCatalogo, setErroCatalogo] = useState<string | null>(null);
+  const [versaoCatalogo, setVersaoCatalogo] = useState(0);
+  const recarregarCatalogo = useCallback(() => {
+    setCarregandoCatalogo(true);
+    setErroCatalogo(null);
+    setVersaoCatalogo((v) => v + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!autorizado) return;
+    let atual = true;
+    buscarCatalogoTemplates().then(
+      (t) => {
+        if (!atual) return;
+        setCatalogo(t);
+        setErroCatalogo(null);
+        setCarregandoCatalogo(false);
+      },
+      (e: unknown) => {
+        if (!atual) return;
+        setErroCatalogo(e instanceof Error ? e.message : "Não foi possível carregar o catálogo de templates.");
+        setCarregandoCatalogo(false);
+      },
+    );
+    return () => {
+      atual = false;
+    };
+  }, [autorizado, versaoCatalogo]);
   const recarregar = useCallback(() => {
     setCarregando(true);
     setVersao((v) => v + 1);
@@ -65,7 +110,7 @@ export default function ProspeccaoOutboundPage() {
 
   /** Iniciar/pausar/concluir, com confirmação. Lança o erro: quem chamou o mostra perto do botão. */
   const executarAcao = async (c: CampanhaOutbound, acao: AcaoCampanha) => {
-    const pergunta = CONFIRMACAO[acao]?.(c);
+    const pergunta = CONFIRMACAO[acao]?.(c, catalogo);
     if (pergunta && !confirm(pergunta)) return;
     setErroAcao(null);
     setEmAndamento(c.id);
@@ -143,13 +188,16 @@ export default function ProspeccaoOutboundPage() {
           <CartoesMetricas metricas={resumo?.metricas ?? null} />
 
           <div className="mt-8 grid gap-6 lg:grid-cols-2 lg:items-start">
-            <NovaCampanhaForm onCriada={(c) => {
+            <NovaCampanhaForm catalogo={catalogo} carregandoCatalogo={carregandoCatalogo} erroCatalogo={erroCatalogo}
+              onRecarregarCatalogo={recarregarCatalogo} onCriada={(c) => {
               setResumo((r) => (r ? { ...r, campanhas: [c, ...r.campanhas] } : r));
               setAviso(`Campanha "${c.nome}" criada. Importe os leads ao lado.`);
               recarregar();
             }} />
-            <ImportarPlanilha campanhas={campanhas} onImportado={recarregar} onIniciar={(c) => executarAcao(c, "iniciar")} />
+            <ImportarPlanilha campanhas={campanhas} catalogo={catalogo} onImportado={recarregar} onIniciar={(c) => executarAcao(c, "iniciar")} />
           </div>
+
+          <EnviarTemplateIndividual catalogo={catalogo} carregandoCatalogo={carregandoCatalogo} erroCatalogo={erroCatalogo} onEnviado={setAviso} />
 
           <section aria-labelledby="titulo-campanhas" className="mt-8">
             <h2 id="titulo-campanhas" className="text-base font-semibold text-slate-900">Campanhas</h2>

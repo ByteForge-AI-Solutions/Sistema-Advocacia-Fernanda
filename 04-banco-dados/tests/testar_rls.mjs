@@ -1500,6 +1500,10 @@ console.log("\n8o. Prospecção Outbound (v22): lead do Motor vira ficha sem res
 const reV22 = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261208_v22_prospeccao_outbound.sql"), "utf8"))
   .then(() => null, (e) => e.message);
 ok(reV22 === null, "v22 é reaplicável" + (reV22 ? " — " + reV22 : ""));
+// Regra documentada: reaplicou a v22, reaplique a v23 (as verificações abaixo da v22 rodam na RPC da v23: compatibilidade).
+const reV23a = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261210_v23_outbound_historico_ia.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+ok(reV23a === null, "v23 reaplicada depois da v22" + (reV23a ? " — " + reV23a : ""));
 const telOut = "5565991234567";
 const leadOut = (extra = {}) => JSON.stringify({ nome: "Lead Outbound Teste", telefone: telOut, empresa: "Empresa Fictícia",
   segmento: "Comércio", campanha_nome: "Campanha <Teste>", primeira_resposta: "Tenho interesse. Meu CPF é 529.982.247-25", dados_extras: { cpf: "52998224725" }, ...extra });
@@ -1537,6 +1541,66 @@ for (const quem of ["karolina", "mkt", "dev", "anon"]) {
 }
 ok((await como("caio", "INSERT INTO crm_outbound_mensagens (ficha_id, conteudo) VALUES ($1, 'forjada')", [r1.ficha_id])).erro !== null, "Ninguém grava histórico direto pela API");
 ok((await como("caio", "UPDATE fichas_clientes SET origem_cadastro = 'outbound' WHERE id = $1", [f.caio])).erro !== null, "O CRM não forja a origem outbound");
+
+console.log("\n8p. Prospecção Outbound (v23): conversa completa com a IA (Cláudia) e resumo da qualificação");
+const reV23 = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261210_v23_outbound_historico_ia.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+ok(reV23 === null, "v23 é reaplicável" + (reV23 ? " — " + reV23 : ""));
+const telIa = "5565991230000";
+const LEAD_IA = "4f8b2c1a-9d3e-4a5b-8c7d-6e5f4a3b2c1d";
+const histIa = [
+  { direcao: "saida", autor: "campanha", template_nome: "execucao_fiscal_contato_v8", conteudo: "[Template execucao_fiscal_contato_v8: Primeiro contato ativo.] empresa=Empresa IA", created_at: "2026-12-09T12:00:00.000Z" },
+  { direcao: "entrada", autor: "lead", template_nome: null, conteudo: "ok", created_at: "2026-12-09T12:05:00.000Z" },
+  { direcao: "saida", autor: "ia", template_nome: null, conteudo: "Olá! Sou a Cláudia. A dívida é com a Receita ou PGFN?", created_at: "2026-12-09T12:05:30.000Z" },
+  { direcao: "entrada", autor: "lead", template_nome: null, conteudo: "PGFN, CNPJ 11.222.333/0001-81", created_at: "2026-12-09T12:07:00.000Z" },
+  { direcao: "entrada", autor: "lead", template_nome: null, conteudo: "ok", created_at: "2026-12-09T12:08:00.000Z" },
+  { direcao: "saida", autor: "hacker", template_nome: "<script>", conteudo: "autor fora do contrato vira saída sem autor", created_at: "não é data" },
+  { direcao: "lado", conteudo: "direção inválida e sem autor: ignorada" },
+  "não é objeto",
+];
+const leadIa = (extra = {}) => JSON.stringify({ lead_id: LEAD_IA, nome: "Lead IA Teste", telefone: telIa, empresa: "Empresa IA", segmento: "Indústria",
+  campanha_nome: "Campanha IA", primeira_resposta: "ok", dados_extras: {}, origem: "agente_ia",
+  resumo_qualificacao: "Dívida na PGFN acima de R$ 100 mil, decisor, quer parcelar. CPF 529.982.247-25", historico: histIa, ...extra });
+const rIa = await recebe(leadIa());
+ok(rIa.ok === true && rIa.nova === true && rIa.mensagens === 6, `Aviso com histórico vira ficha e grava as 6 mensagens válidas (${rIa.mensagens})`);
+const fIa = (await db.query("SELECT resumo_fatos FROM fichas_clientes WHERE id = $1", [rIa.ficha_id])).rows[0];
+ok(/Resumo da qualificação \(IA Cláudia\)/.test(fIa.resumo_fatos) && !/529\.?982/.test(fIa.resumo_fatos), "Ficha nova traz o resumo da IA no relato, sem CPF");
+const msgsIa = (await db.query("SELECT direcao, autor, template_nome, enviado_em, conteudo FROM crm_outbound_mensagens WHERE ficha_id = $1 ORDER BY enviado_em NULLS LAST", [rIa.ficha_id])).rows;
+ok(msgsIa.filter((m) => m.conteudo === "ok").length === 2, "\"ok\" em horários diferentes: as duas mensagens ficam (antes a v22 descartava)");
+ok(msgsIa[0].autor === "campanha" && msgsIa[0].template_nome === "execucao_fiscal_contato_v8" && msgsIa[0].enviado_em !== null, "Autor, template e horário do Motor gravados");
+ok(msgsIa.some((m) => m.autor === "ia" && m.direcao === "saida") && msgsIa.filter((m) => m.autor === "lead").every((m) => m.direcao === "entrada"), "Direção coerente com o autor (lead = entrada; IA = saída)");
+ok(msgsIa.some((m) => m.autor === null && m.direcao === "saida" && m.template_nome === null && m.enviado_em === null), "Autor, template e data fora do contrato viram NULL (o aviso não cai)");
+ok(!msgsIa.some((m) => /11\.?222\.?333/.test(m.conteudo)), "CNPJ escrito pelo lead é removido do histórico (LGPD)");
+const oIa = (await db.query("SELECT motor_lead_id, origem, resumo_qualificacao, recebimentos FROM crm_outbound_leads WHERE ficha_id = $1", [rIa.ficha_id])).rows;
+ok(oIa.length === 1 && oIa[0].motor_lead_id === LEAD_IA && oIa[0].origem === "agente_ia" && !/529\.?982/.test(oIa[0].resumo_qualificacao), "Lead do Motor, origem e resumo (sem CPF) gravados");
+const rIa2 = await recebe(leadIa({ origem: "reenvio_manual", resumo_qualificacao: "" }));
+const nIa = (await db.query("SELECT count(*)::int AS n FROM crm_outbound_mensagens WHERE ficha_id = $1", [rIa.ficha_id])).rows[0].n;
+const oIa2 = (await db.query("SELECT origem, resumo_qualificacao, recebimentos FROM crm_outbound_leads WHERE ficha_id = $1", [rIa.ficha_id])).rows;
+ok(rIa2.nova === false && rIa2.mensagens === 0 && nIa === 6, "Reenvio do mesmo histórico (reenviar_crm) não duplica mensagens");
+ok(oIa2.length === 1 && oIa2[0].origem === "reenvio_manual" && /PGFN/.test(oIa2[0].resumo_qualificacao) && oIa2[0].recebimentos === 2, "Reenvio atualiza a origem, conta o aviso e não apaga o resumo com vazio");
+const rIa3 = await recebe(leadIa({ historico: [...histIa, { direcao: "entrada", autor: "lead", conteudo: "Pode ser amanhã às 10h?", created_at: "2026-12-10T09:00:00Z" }] }));
+ok(rIa3.mensagens === 1, "Histórico maior: só a mensagem nova entra");
+ok((await recebe(leadIa({ historico: "não é lista" }))).ok === true, "Histórico fora do formato é ignorado sem derrubar o aviso");
+// Compatibilidade: linha da v22 (só a primeira resposta, sem horário) é completada pelo histórico, não duplicada.
+const telV22 = "5565991239999";
+const rV22 = await recebe(JSON.stringify({ nome: "Lead Antigo", telefone: telV22, campanha_nome: "C", primeira_resposta: "Tenho interesse" }));
+await recebe(JSON.stringify({ nome: "Lead Antigo", telefone: telV22, campanha_nome: "C", primeira_resposta: "Tenho interesse", lead_id: LEAD_IA,
+  historico: [{ direcao: "entrada", autor: "lead", conteudo: "Tenho interesse", created_at: "2026-12-09T10:00:00Z" }] }));
+const mV22 = (await db.query("SELECT autor, enviado_em FROM crm_outbound_mensagens WHERE ficha_id = $1", [rV22.ficha_id])).rows;
+ok(mV22.length === 1 && mV22[0].autor === "lead" && mV22[0].enviado_em !== null, "Primeira resposta sem horário é completada pelo histórico (sem duplicar)");
+const dIa = (await db.query("SELECT count(*)::int AS n FROM crm_outbound_leads WHERE ficha_id = $1", [rV22.ficha_id])).rows[0].n;
+ok(dIa === 1, "Aviso antigo sem lead_id/origem/resumo não cria linha vazia em crm_outbound_leads");
+// Quem lê: a mesma regra da ficha (v22).
+ok((await como("caio", "SELECT resumo_qualificacao FROM crm_outbound_leads WHERE ficha_id = $1", [rIa.ficha_id])).rows.length === 1, "Titular da área lê o resumo da IA");
+ok((await como("fernanda", "SELECT conteudo FROM crm_outbound_mensagens WHERE ficha_id = $1", [rIa.ficha_id])).rows.length === 7, "Sócia lê a conversa completa");
+for (const quem of ["karolina", "mkt", "dev", "anon"]) {
+  ok((await como(quem, "SELECT resumo_qualificacao FROM crm_outbound_leads")).rows.length === 0, `${quem} não lê o resumo da IA`);
+}
+ok((await como("caio", "INSERT INTO crm_outbound_leads (ficha_id, resumo_qualificacao) VALUES ($1, 'forjado')", [rIa.ficha_id])).erro !== null, "Ninguém grava o resumo direto pela API");
+ok((await como("caio", "UPDATE crm_outbound_mensagens SET conteudo = 'alterada' WHERE ficha_id = $1", [rIa.ficha_id])).erro !== null, "Ninguém altera a conversa pela API");
+for (const quem of ["caio", "fernanda", "anon"]) {
+  ok((await como(quem, "SELECT crm_outbound_gravar_mensagem($1, 'entrada', 'lead', NULL, now(), 'forjada', NULL)", [rIa.ficha_id])).erro !== null, `${quem} não chama a gravação interna`);
+}
 
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;

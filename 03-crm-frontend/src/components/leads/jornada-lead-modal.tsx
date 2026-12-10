@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BadgeCheck, CircleAlert, CircleCheck, CircleDashed, LoaderCircle, Megaphone, Route, UserRound, X } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import { TelefoneAcoes } from "@/components/ui/telefone-acoes";
+import { ConversaOutboundBloco } from "@/components/leads/conversa-outbound-bloco";
 import { AREAS_JURIDICAS, isAreaJuridica } from "@/lib/advogados";
 import { ETAPA_INFO } from "@/lib/funil";
 import { CANAL_INFO, isCanal } from "@/lib/marketing-regras";
@@ -43,9 +45,13 @@ const curto = (v: string | null) => (v && v.length > 24 ? `${v.slice(0, 12)}…$
 /**
  * "Rastreamento & Qualificação Ponta a Ponta" (v18): Origem → Perfil & Qualificação → Conversão.
  * Só leitura. Usado na tela de leads (inclusive pelo marketing) e no cartão da ficha.
+ * v23: bloco 4 com a conversa da prospecção outbound e o resumo da IA (nunca para o marketing: é relato
+ * do lead; o RLS das tabelas também não devolve nada a esse cargo).
  */
 export function JornadaLeadModal({ fichaId, onFechar }: { fichaId: string; onFechar: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const usuario = useAuth().perfil;
+  const veConversa = !!usuario && usuario.cargo !== "marketing_digital";
   const [estado, setEstado] = useState<{ id: string; j: JornadaLead | null; erro: string | null } | null>(null);
 
   useEffect(() => {
@@ -184,6 +190,7 @@ export function JornadaLeadModal({ fichaId, onFechar }: { fichaId: string; onFec
                   ) : "Nenhum evento (lead sem clique de anúncio ou ainda não qualificado)"}
                 </Item>
               </Bloco>
+              {veConversa && <ConversaOutboundBloco fichaId={j.ficha_id} outbound={j.canal === "outbound"} />}
               <p className="text-xs text-slate-500">O relato do caso e documentos ficam só na ficha, para a equipe jurídica (sigilo profissional).</p>
             </>
           )}

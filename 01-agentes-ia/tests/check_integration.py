@@ -138,7 +138,12 @@ assert "IF current_user = 'authenticated' THEN" in v5, 'regra de ouro só para e
 assert 'CREATE OR REPLACE FUNCTION public.pode_acessar_ficha' not in v5 and 'CREATE OR REPLACE FUNCTION public.dfu_' not in v5
 assert 'ALTER COLUMN numero_cnj DROP NOT NULL' in v5 and 'prazos_cnj_obrigatorio' in v5
 leads=(CLI/'src/lib/leads.ts').read_text(encoding='utf-8')
-assert 'export function calcularTemperatura' in leads and 'export function contemDocumentoPessoal' in leads
+# v23: as regras de CPF/CNPJ ficam em documento-regras.ts (puro, usado também pelas rotas do servidor);
+# leads.ts as reexporta para quem já importava dele.
+doc_regras=(CLI/'src/lib/documento-regras.ts').read_text(encoding='utf-8')
+assert 'export function calcularTemperatura' in leads and 'export function contemDocumentoPessoal' in doc_regras
+assert re.search(r'export \{[^}]*contemDocumentoPessoal[^}]*\} from "@/lib/documento-regras"', leads), 'leads.ts reexporta contemDocumentoPessoal'
+assert 'from "@/' not in doc_regras, 'documento-regras.ts sem dependências (puro)'
 assert 'insert' not in leads.split('simularExemplo')[1].split('// ---------- gravação')[0], 'simulação nunca é gravada'
 # v6: funil de 12 etapas, motivo de perda obrigatório, toques de follow-up e mensagens prontas.
 v6=(ROOT/'04-banco-dados/migrations/20261118_v6_funil_followup.sql').read_text(encoding='utf-8')
@@ -728,11 +733,28 @@ for f in (CLI/'src').rglob('*.ts*'):
     if f.name != 'outbound-servidor.ts':
         t_o=f.read_text(encoding='utf-8')
         assert 'OUTBOUND_API_KEY' not in t_o and 'MOTOR_OUTBOUND_URL' not in t_o, f'chave/URL do Motor fora do servidor ({f.name})'
-for rota in ('resumo', 'campanhas', 'importar-lote'):
+for rota in ('resumo', 'campanhas', 'importar-lote', 'templates', 'templates/enviar', 'historico'):
     t_r=(CLI/f'src/app/api/outbound/{rota}/route.ts').read_text(encoding='utf-8')
     assert t_r.count('await autenticar(req)') == t_r.count('export async function'), f'/api/outbound/{rota}: toda rota confere a sessão'
 assert '"/painel/prospeccao/outbound"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
 assert 'podeUsarOutbound(perfil?.cargo)' in (CLI/'src/app/painel/prospeccao/outbound/page.tsx').read_text(encoding='utf-8')
+
+# v23: conversa completa com a IA (Cláudia), catálogo de templates e envio individual. Sem SECURITY DEFINER;
+# histórico e resumo só leitura pela visibilidade da ficha; envio individual estrito e com "Não contatar".
+v23=(MIG/'20261210_v23_outbound_historico_ia.sql').read_text(encoding='utf-8')
+assert '20261210_v23_outbound_historico_ia.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v23 na lista MIGRACOES'
+assert 'SECURITY DEFINER' not in re.sub(r'--[^\n]*', '', v23), 'v23: nenhuma função SECURITY DEFINER'
+for fn23 in ('crm_outbound_receber_lead(jsonb, text)', 'crm_outbound_gravar_mensagem(uuid, text, text, text, timestamptz, text, text)'):
+    assert f'REVOKE ALL ON FUNCTION public.{fn23} FROM PUBLIC, anon, authenticated' in v23, f'v23: {fn23} só da service_role'
+assert 'GRANT SELECT ON public.crm_outbound_leads TO authenticated' in v23 and v23.count('crm_pode_acessar_ficha_id(ficha_id)') >= 1, 'v23: resumo da IA só leitura, pela visibilidade da ficha'
+assert v23.count('crm_remover_documento(') >= 8, 'v23: conversa e resumo do Motor sem CPF/CNPJ (LGPD)'
+assert 'MAX_HISTORICO' in (RLO/'payload.ts').read_text(encoding='utf-8'), 'receber-lead-outbound: histórico limitado'
+env23=(CLI/'src/app/api/outbound/templates/enviar/route.ts').read_text(encoding='utf-8')
+assert 'validarEnvioTemplate(' in env23 and 'contemDocumentoPessoal' in env23, '/templates/enviar: corpo estrito e sem CPF/CNPJ'
+assert env23.index('contatoBloqueadoNoCrm(') < env23.index('chamarMotor('), '/templates/enviar: Não contatar conferido antes do Motor'
+assert 'registrarEnvio(' in env23, '/templates/enviar: limite de envios por usuário'
+assert 'resumirHistoricoMotor(' in (CLI/'src/app/api/outbound/historico/route.ts').read_text(encoding='utf-8'), '/historico: dados_extras e ids do Motor não vão ao navegador'
+assert 'marketing_digital' in (CLI/'src/components/leads/jornada-lead-modal.tsx').read_text(encoding='utf-8'), 'Jornada: conversa da prospecção fora do marketing'
 
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')

@@ -1,37 +1,55 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { CircleAlert, LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { CircleAlert, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { criarCampanhaOutbound } from "@/lib/outbound";
 import {
-  IDIOMAS_TEMPLATE,
   TIPO_VARIAVEL_LABEL,
   montarMapeamento,
+  rotuloVariavel,
+  tituloTemplate,
   validarNovaCampanha,
+  variaveisPadraoDoTemplate,
   type CampanhaOutbound,
   type NovaCampanha,
+  type TemplateCatalogo,
   type TipoVariavel,
   type VariavelTemplate,
 } from "@/lib/outbound-regras";
+import { CatalogoTemplates } from "./catalogo-templates";
 
 export const campoOutbound =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-navy-500 focus:ring-2 focus:ring-navy-500/20";
 
-const INICIAL = { nome: "", template_nome: "", template_idioma: "pt_BR", limite_diario: 250, lote_por_minuto: 15 };
+const INICIAL = { nome: "", limite_diario: 250, lote_por_minuto: 15 };
 
 /**
- * Nova campanha no Motor Outbound. O template precisa estar APROVADO na Meta (WhatsApp Manager) com o
- * mesmo nome e idioma; {{1}}, {{2}}… são preenchidos, na ordem, pelas variáveis daqui.
+ * Nova campanha no Motor Outbound (v23): o template vem do catálogo do Motor (os 9 aprovados na Meta),
+ * com idioma e quantidade de variáveis do próprio template. Cada {{n}} recebe um valor do lead, uma
+ * coluna da planilha ou um texto fixo.
  */
-export function NovaCampanhaForm({ onCriada }: { onCriada: (c: CampanhaOutbound) => void }) {
+export function NovaCampanhaForm({ catalogo, carregandoCatalogo, erroCatalogo, onRecarregarCatalogo, onCriada }: {
+  catalogo: TemplateCatalogo[];
+  carregandoCatalogo: boolean;
+  erroCatalogo: string | null;
+  onRecarregarCatalogo: () => void;
+  onCriada: (c: CampanhaOutbound) => void;
+}) {
   const [dados, setDados] = useState(INICIAL);
-  const [variaveis, setVariaveis] = useState<VariavelTemplate[]>([{ tipo: "primeiro_nome", valor: "" }]);
+  const [template, setTemplate] = useState<TemplateCatalogo | null>(null);
+  const [variaveis, setVariaveis] = useState<VariavelTemplate[]>([]);
   const [erros, setErros] = useState<Partial<Record<keyof NovaCampanha, string>>>({});
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
 
+  const escolher = (t: TemplateCatalogo) => {
+    setTemplate(t);
+    setVariaveis(variaveisPadraoDoTemplate(t));
+    setErros((e) => ({ ...e, template_nome: undefined, variaveis_mapeamento: undefined }));
+  };
+
   const mudarVariavel = (i: number, v: Partial<VariavelTemplate>) =>
-    setVariaveis((lista) => lista.map((x, j) => (j === i ? { ...x, ...v, ...(v.tipo ? { valor: "" } : {}) } : x)));
+    setVariaveis((lista) => lista.map((x, j) => (j === i ? { ...x, ...v, ...(v.tipo ? { valor: v.tipo === "extra" ? template?.variaveis[i]?.nome ?? "" : "" } : {}) } : x)));
 
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
@@ -43,20 +61,21 @@ export function NovaCampanhaForm({ onCriada }: { onCriada: (c: CampanhaOutbound)
     }
     const campanha: NovaCampanha = {
       nome: dados.nome.trim(),
-      template_nome: dados.template_nome.trim(),
-      template_idioma: dados.template_idioma,
+      template_nome: template?.nome ?? "",
+      template_idioma: template?.idioma ?? "pt_BR",
       variaveis_mapeamento: mapa.mapeamento,
       limite_diario: dados.limite_diario,
       lote_por_minuto: dados.lote_por_minuto,
     };
-    const problemas = validarNovaCampanha(campanha);
+    const problemas = validarNovaCampanha(campanha, template);
     setErros(problemas);
     if (Object.keys(problemas).length) return;
     setSalvando(true);
     try {
       onCriada(await criarCampanhaOutbound(campanha));
       setDados(INICIAL);
-      setVariaveis([{ tipo: "primeiro_nome", valor: "" }]);
+      setTemplate(null);
+      setVariaveis([]);
     } catch (e2) {
       setErro(e2 instanceof Error ? e2.message : "Falha ao criar a campanha.");
     } finally {
@@ -70,7 +89,7 @@ export function NovaCampanhaForm({ onCriada }: { onCriada: (c: CampanhaOutbound)
     <section aria-labelledby="titulo-nova-campanha" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 id="titulo-nova-campanha" className="text-base font-semibold text-slate-900">Nova campanha</h2>
       <p className="mt-1 text-xs text-slate-500">
-        Use um template de marketing já aprovado na Meta. A campanha nasce em rascunho: importe os leads e depois inicie o disparo.
+        Escolha um dos templates aprovados na Meta. A campanha nasce em rascunho: importe os leads e depois inicie o disparo.
       </p>
       <form onSubmit={enviar} noValidate className="mt-4 space-y-4">
         <label className="block text-xs font-medium text-slate-600">
@@ -79,55 +98,71 @@ export function NovaCampanhaForm({ onCriada }: { onCriada: (c: CampanhaOutbound)
             className={`${campoOutbound} mt-1`} placeholder="Ex.: Execução fiscal — dezembro" aria-invalid={!!erros.nome} />
           {msg("nome")}
         </label>
-        <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
-          <label className="block text-xs font-medium text-slate-600">
-            Nome do template aprovado na Meta
-            <input value={dados.template_nome} maxLength={512} spellCheck={false} autoCapitalize="none"
-              onChange={(e) => setDados((d) => ({ ...d, template_nome: e.target.value }))}
-              className={`${campoOutbound} mt-1 font-mono`} placeholder="ex.: prospeccao_execucao_fiscal" aria-invalid={!!erros.template_nome} />
-            {msg("template_nome")}
-          </label>
-          <label className="block text-xs font-medium text-slate-600">
-            Idioma
-            <select value={dados.template_idioma} onChange={(e) => setDados((d) => ({ ...d, template_idioma: e.target.value }))} className={`${campoOutbound} mt-1`}>
-              {IDIOMAS_TEMPLATE.map((i) => <option key={i} value={i}>{i}</option>)}
-            </select>
-            {msg("template_idioma")}
-          </label>
+
+        <div>
+          <p className="text-xs font-medium text-slate-600">Template</p>
+          <div className="mt-2 max-h-[28rem] overflow-y-auto overscroll-contain rounded-lg bg-slate-50 p-3 ring-1 ring-inset ring-slate-200">
+            {carregandoCatalogo ? (
+              <p className="flex items-center gap-2 text-sm text-slate-500" role="status">
+                <LoaderCircle className="size-4 animate-spin" aria-hidden /> Carregando o catálogo do Motor…
+              </p>
+            ) : erroCatalogo ? (
+              <div role="alert" className="text-sm text-red-700">
+                <p className="flex items-start gap-2"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {erroCatalogo}</p>
+                <button type="button" onClick={onRecarregarCatalogo}
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-white">
+                  <RefreshCw className="size-3.5" aria-hidden /> Tentar de novo
+                </button>
+              </div>
+            ) : catalogo.length === 0 ? (
+              <p className="text-sm text-slate-500">O Motor não devolveu nenhum template.</p>
+            ) : (
+              <CatalogoTemplates templates={catalogo} selecionado={template?.nome ?? null} onSelecionar={escolher} nome="template-campanha" />
+            )}
+          </div>
+          {msg("template_nome")}
         </div>
 
-        <fieldset>
-          <legend className="text-xs font-medium text-slate-600">Variáveis do template</legend>
-          <ul className="mt-2 space-y-2">
-            {variaveis.map((v, i) => (
-              <li key={i} className="flex flex-wrap items-center gap-2">
-                <span className="w-12 shrink-0 font-mono text-sm text-slate-500">{`{{${i + 1}}}`}</span>
-                <select aria-label={`Valor da variável ${i + 1}`} value={v.tipo} onChange={(e) => mudarVariavel(i, { tipo: e.target.value as TipoVariavel })}
-                  className={`${campoOutbound} w-auto flex-1`}>
-                  {(Object.keys(TIPO_VARIAVEL_LABEL) as TipoVariavel[]).map((t) => <option key={t} value={t}>{TIPO_VARIAVEL_LABEL[t]}</option>)}
-                </select>
-                {(v.tipo === "extra" || v.tipo === "fixo") && (
-                  <input aria-label={v.tipo === "extra" ? `Coluna extra da variável ${i + 1}` : `Texto fixo da variável ${i + 1}`}
-                    value={v.valor} maxLength={v.tipo === "extra" ? 64 : 200} onChange={(e) => mudarVariavel(i, { valor: e.target.value })}
-                    placeholder={v.tipo === "extra" ? "chave, ex.: cidade" : "texto"} className={`${campoOutbound} w-auto flex-1`} />
-                )}
-                <button type="button" onClick={() => setVariaveis((l) => l.filter((_, j) => j !== i))} aria-label={`Remover variável ${i + 1}`}
-                  className="flex size-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-700">
-                  <Trash2 className="size-4" aria-hidden />
-                </button>
-              </li>
-            ))}
-          </ul>
-          {variaveis.length < 20 && (
-            <button type="button" onClick={() => setVariaveis((l) => [...l, { tipo: "empresa", valor: "" }])}
-              className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-navy-800 ring-1 ring-inset ring-slate-200 hover:bg-slate-50">
-              <Plus className="size-4" aria-hidden /> Adicionar variável
-            </button>
-          )}
-          <p className="mt-2 text-xs text-slate-500">
-            Template sem variáveis: remova todas. &quot;Coluna extra&quot; usa a chave mostrada na importação (ex.: a coluna &quot;Cidade&quot; vira <code>cidade</code>).
-          </p>
-        </fieldset>
+        {template && (
+          <fieldset>
+            <legend className="text-xs font-medium text-slate-600">
+              Variáveis de &quot;{tituloTemplate(template)}&quot; <span className="font-normal text-slate-500">· idioma {template.idioma}</span>
+            </legend>
+            {variaveis.length === 0 ? (
+              <p className="mt-2 text-xs text-slate-500">Este template não tem variáveis.</p>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {variaveis.map((v, i) => {
+                  const doCatalogo = template.variaveis[i];
+                  return (
+                    <li key={doCatalogo.nome} className="rounded-lg bg-slate-50 px-3 py-2">
+                      <p className="text-xs font-medium text-slate-700">
+                        {rotuloVariavel(doCatalogo)} <span className="font-normal text-slate-500">— {doCatalogo.descricao}</span>
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <select aria-label={`Valor de ${rotuloVariavel(doCatalogo)}`} value={v.tipo}
+                          onChange={(e) => mudarVariavel(i, { tipo: e.target.value as TipoVariavel })} className={`${campoOutbound} w-auto flex-1`}>
+                          {(Object.keys(TIPO_VARIAVEL_LABEL) as TipoVariavel[]).map((t) => <option key={t} value={t}>{TIPO_VARIAVEL_LABEL[t]}</option>)}
+                        </select>
+                        {(v.tipo === "extra" || v.tipo === "fixo") && (
+                          <input aria-label={v.tipo === "extra" ? `Coluna da planilha para ${rotuloVariavel(doCatalogo)}` : `Texto fixo para ${rotuloVariavel(doCatalogo)}`}
+                            value={v.valor} maxLength={v.tipo === "extra" ? 64 : 200} onChange={(e) => mudarVariavel(i, { valor: e.target.value })}
+                            placeholder={v.tipo === "extra" ? "chave da coluna, ex.: horario" : doCatalogo.nome === "advogado" ? "ex.: Dra. Fernanda" : "texto"}
+                            className={`${campoOutbound} w-auto flex-1`} />
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {msg("variaveis_mapeamento")}
+            <p className="mt-2 text-xs text-slate-500">
+              &quot;Coluna extra&quot; usa a chave mostrada na importação (a coluna &quot;Horário&quot; vira <code>horario</code>); a importação
+              pede exatamente essas colunas e aponta as linhas sem valor.
+            </p>
+          </fieldset>
+        )}
 
         <details className="rounded-lg bg-slate-50 px-3 py-2">
           <summary className="cursor-pointer text-xs font-medium text-slate-600">Cadência de envio</summary>
@@ -145,7 +180,10 @@ export function NovaCampanhaForm({ onCriada }: { onCriada: (c: CampanhaOutbound)
               {msg("lote_por_minuto")}
             </label>
           </div>
-          <p className="mt-2 text-xs text-slate-500">Envios só de segunda a sexta, das 8h30 às 18h (horário de Cuiabá), como o Motor define por padrão.</p>
+          <p className="mt-2 text-xs text-slate-500">
+            Envios só de segunda a sexta, das 8h30 às 18h (horário de Cuiabá), como o Motor define por padrão. Com o template de
+            primeiro contato, o Motor envia sozinho os follow-ups de 24h, 48h, 72h e o encerramento a quem não responder.
+          </p>
         </details>
 
         {erro && (
@@ -153,7 +191,7 @@ export function NovaCampanhaForm({ onCriada }: { onCriada: (c: CampanhaOutbound)
             <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {erro}
           </p>
         )}
-        <button type="submit" disabled={salvando}
+        <button type="submit" disabled={salvando || !template}
           className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-800 disabled:opacity-60">
           {salvando ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />}
           Criar campanha
