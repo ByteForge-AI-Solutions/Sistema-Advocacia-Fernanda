@@ -5,6 +5,7 @@ import {
   ACAO_LABEL,
   FUSO_OUTBOUND,
   STATUS_CAMPANHA_INFO,
+  TIPO_CASO_INFO,
   acoesPermitidas,
   descreverJanela,
   fmtNum,
@@ -55,11 +56,18 @@ export function TabelaCampanhas({ campanhas, emAndamento, onAcao }: {
           const st = STATUS_CAMPANHA_INFO[c.status] ?? STATUS_CAMPANHA_INFO.rascunho;
           const ocupado = emAndamento === c.id;
           const janela = descreverJanela(c);
+          const tipo = c.tipo_caso ? TIPO_CASO_INFO[c.tipo_caso] : null;
           return (
             <tr key={c.id}>
               <td className="cartao-titulo px-3 py-2.5">
                 <span className="block font-medium text-slate-900">{c.nome}</span>
                 <span className="block font-mono text-[11px] text-slate-500">{c.template_nome} · {c.template_idioma}</span>
+                {tipo && (
+                  <span className={`mt-1 mr-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${tipo.classe}`}
+                    title="Área / tipo de caso da campanha">
+                    {tipo.label}
+                  </span>
+                )}
                 {janela && (
                   <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"
                     title={`Janela de disparo no horário de Cuiabá (${FUSO_OUTBOUND})`}>

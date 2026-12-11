@@ -1602,6 +1602,150 @@ for (const quem of ["caio", "fernanda", "anon"]) {
   ok((await como(quem, "SELECT crm_outbound_gravar_mensagem($1, 'entrada', 'lead', NULL, now(), 'forjada', NULL)", [rIa.ficha_id])).erro !== null, `${quem} não chama a gravação interna`);
 }
 
+console.log("\n8q. Prospecção Outbound (v24): tipo de caso da campanha e reunião marcada pela IA (Cláudia)");
+const reV24 = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261211_v24_outbound_tipo_caso_agendamento_ia.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+ok(reV24 === null, "v24 é reaplicável" + (reV24 ? " — " + reV24 : ""));
+const tiposV24 = (await db.query(`SELECT crm_outbound_tipo_caso('Civil') AS a, crm_outbound_tipo_caso('tributario') AS b, crm_outbound_tipo_caso('penal') AS c,
+  crm_outbound_tipo_caso_area('outro') AS d, crm_outbound_tipo_caso_area('civel') AS e`)).rows[0];
+ok(tiposV24.a === "civel" && tiposV24.b === "tributario_execucao_fiscal" && tiposV24.c === null && tiposV24.d === null && tiposV24.e === "civil",
+  "Tipo de caso: códigos, áreas canônicas viram tipo e 'Outro' não tem área");
+
+// Campanha → tipo de caso (gravado pelo CRM com o JWT de quem cria a campanha).
+const CAMP = ["6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c41", "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c42", "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c43"];
+const insCamp = (quem, idc, tipo) => como(quem, "INSERT INTO crm_outbound_campanhas (motor_campanha_id, tipo_caso) VALUES ($1, $2) RETURNING criado_por", [idc, tipo]);
+const camp1 = await insCamp("caio", CAMP[0], "tributario_execucao_fiscal");
+ok(camp1.erro === null && camp1.rows[0]?.criado_por === adv.caio, `Titular grava o tipo de caso da campanha, com autoria pelo JWT${camp1.erro ? " — " + camp1.erro : ""}`);
+ok((await insCamp("fernanda", CAMP[1], "trabalhista")).erro === null, "Sócia grava o tipo de caso da campanha");
+for (const quem of ["ana", "mkt", "dev", "anon"]) ok((await insCamp(quem, CAMP[2], "civel")).erro !== null, `${quem} não grava tipo de caso de campanha`);
+ok((await como("caio", "INSERT INTO crm_outbound_campanhas (motor_campanha_id, tipo_caso, criado_por) VALUES ($1, 'civel', $2)", [CAMP[2], adv.fernanda])).erro !== null,
+  "Autoria da campanha não é forjável");
+ok((await insCamp("caio", CAMP[2], "penal")).erro !== null, "Tipo de caso fora da lista é recusado");
+ok((await como("caio", "UPDATE crm_outbound_campanhas SET tipo_caso = 'civel' WHERE motor_campanha_id = $1", [CAMP[0]])).erro !== null
+  && (await como("fernanda", "DELETE FROM crm_outbound_campanhas WHERE motor_campanha_id = $1", [CAMP[0]])).erro !== null, "Ninguém altera nem apaga o tipo da campanha pela API");
+ok((await como("karolina", "SELECT motor_campanha_id FROM crm_outbound_campanhas")).rows.length === 2, "Titulares leem o tipo das campanhas");
+for (const quem of ["ana", "mkt", "dev", "anon"]) ok((await como(quem, "SELECT motor_campanha_id FROM crm_outbound_campanhas")).rows.length === 0, `${quem} não lê as campanhas`);
+
+// Tipo de caso na ficha: só o servidor grava.
+ok(/permission denied/i.test((await como("caio", "UPDATE fichas_clientes SET tipo_caso = 'civel' WHERE id = $1", [f.caio])).erro ?? ""), "O CRM não grava tipo_caso na ficha");
+const rTipo = await recebe(JSON.stringify({ nome: "Lead Tipo", telefone: "5565981110001", campanha_nome: "C", primeira_resposta: "Oi" }), "trabalhista");
+const defTipo = async (tipo) => (await comoServico("SELECT crm_outbound_tipo_caso_definir($1, $2) AS r", [rTipo.ficha_id, tipo]))[0].r;
+ok(await defTipo("trabalhista") === true && await defTipo("civel") === false
+  && (await db.query("SELECT tipo_caso FROM fichas_clientes WHERE id = $1", [rTipo.ficha_id])).rows[0].tipo_caso === "trabalhista",
+  "Webhook grava o tipo de caso da campanha uma vez (não troca o gravado)");
+ok((await como("karolina", "SELECT tipo_caso FROM fichas_clientes WHERE id = $1", [rTipo.ficha_id])).rows[0]?.tipo_caso === "trabalhista", "Titular da área lê o tipo de caso na fila");
+for (const quem of ["caio", "fernanda", "anon"]) {
+  ok((await como(quem, "SELECT crm_outbound_tipo_caso_definir($1, 'civel')", [rTipo.ficha_id])).erro !== null, `${quem} não chama crm_outbound_tipo_caso_definir`);
+}
+
+// Horários livres para a IA (grade do Caio da seção 8h: seg–sex, 08h–18h, reuniões de 60 min).
+const horarios = async (args) => (await comoServico("SELECT crm_outbound_horarios($1, $2, $3, $4, $5, $6) AS r", args))[0].r;
+for (const quem of ["caio", "fernanda", "anon"]) ok((await como(quem, "SELECT crm_outbound_horarios('tributario')")).erro !== null, `${quem} não consulta os horários da IA`);
+const infoSlots = async (slots, advId) => (await db.query(`SELECT ((s->>'inicio')::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date::text AS dia,
+    extract(epoch FROM ((s->>'fim')::timestamptz - (s->>'inicio')::timestamptz)) / 60 AS dur,
+    crm_slot_motivo($2, (s->>'inicio')::timestamptz, (s->>'fim')::timestamptz, true) AS motivo,
+    (s->>'inicio')::timestamptz >= now() + interval '2 hours' AS antecede
+  FROM jsonb_array_elements($1::jsonb) s`, [JSON.stringify(slots), advId])).rows;
+const h1 = await horarios(["tributario_execucao_fiscal", null, null, 3, null, 4]);
+const i1 = await infoSlots(h1?.slots ?? [], adv.caio);
+const porDia = i1.reduce((m, x) => m.set(x.dia, (m.get(x.dia) ?? 0) + 1), new Map());
+ok(h1?.ok === true && h1.advogado_id === adv.caio && h1.area === "tributario" && i1.length > 0
+  && i1.every((x) => x.motivo === null && x.antecede && Number(x.dur) === 60) && porDia.size <= 3 && [...porDia.values()].every((n) => n <= 4),
+  `Horários: titular da área, livres na grade, 2 h de antecedência, até 4 por dia em até 3 dias (${i1.length} em ${porDia.size} dia(s))`);
+const h30 = await horarios(["tributario", null, null, 2, 30, 6]);
+ok(h30?.ok === true && (await infoSlots(h30.slots, adv.caio)).every((x) => Number(x.dur) === 30 && x.motivo === null), "Duração pedida (30 min) respeitada");
+const hSem = await horarios(["cartorario_reurb", null, null, 5, null, 4]);
+ok(hSem?.ok === true && hSem.slots.length === 0 && hSem.advogado_id === null, "Área sem advogado com grade: lista vazia");
+ok((await horarios(["penal", null, null, 5, null, 4])).motivo === "area_invalida", "Área inválida é recusada");
+ok((await horarios(["tributario", adv.karolina, null, 5, null, 4])).motivo === "advogado_invalido", "Advogado que não atende a área é recusado");
+ok((await horarios(["tributario", null, null, 5, 5, 4])).motivo === "duracao_invalida", "Duração fora de 15–240 min é recusada");
+// Ficha ativa da estagiária: a agenda é da supervisora (grade da sócia, seção 8k).
+const telAna = "5565981110007";
+const rAnaO = await recebe(JSON.stringify({ nome: "Lead da Estagiária", telefone: telAna, campanha_nome: "C", primeira_resposta: "Oi" }));
+await db.query("UPDATE fichas_clientes SET advogado_id = $2 WHERE id = $1", [rAnaO.ficha_id, adv.ana]);
+const hAna = await horarios(["tributario", null, telAna, 2, null, 2]);
+ok(hAna?.ok === true && hAna.advogado_id === adv.fernanda && hAna.slots.length > 0, "Ficha da estagiária: horários da supervisora");
+const hDif = await horarios(["tributario", adv.caio, telAna, 2, null, 2]);
+ok(hDif?.motivo === "advogado_diferente_do_responsavel" && hDif.advogado_id === adv.fernanda, "Pedido de outro advogado para lead com responsável é recusado (indica quem atende)");
+
+// Agendamento pela IA.
+const agendarIa = async (corpo, padrao = "tributario") =>
+  (await comoServico("SELECT crm_outbound_agendar_reuniao($1::jsonb, $2) AS r", [JSON.stringify(corpo), padrao]))[0].r;
+for (const quem of ["caio", "fernanda", "anon"]) {
+  ok((await como(quem, "SELECT crm_outbound_agendar_reuniao('{}'::jsonb, 'tributario')")).erro !== null, `${quem} não agenda pela RPC da IA`);
+}
+const LEAD_AG = "7c8d9e0f-1a2b-4c3d-8e9f-0a1b2c3d4e51";
+const iso = (t) => new Date(t).toISOString();
+const baseAg = { lead_id: LEAD_AG, telefone: "5565981110002", nome: "Lead Agenda IA", empresa: "Empresa Agenda Ltda", area_caso: "tributario_execucao_fiscal",
+  advogado_id: null, data_hora_inicio: iso(h1.slots[0].inicio), duracao_minutos: null, resumo_conversa: "Dívida na PGFN; CPF 529.982.247-25",
+  dados_extras: { cidade: "Cuiabá" } };
+const ultAntes = (await db.query("SELECT ultima_atribuicao FROM advogados WHERE id = $1", [adv.caio])).rows[0].ultima_atribuicao;
+const ag1 = await agendarIa(baseAg);
+ok(ag1?.ok === true && ag1.nova_ficha === true && ag1.advogado_id === adv.caio && ag1.tipo_caso === "tributario_execucao_fiscal",
+  `Lead novo: ficha criada e reunião com o titular da área${ag1?.motivo ? " — " + ag1.motivo + " " + (ag1.detalhe ?? "") : ""}`);
+const fAg = (await db.query(`SELECT advogado_id, status_atendimento, etapa_funil, tipo_caso, origem_cadastro, resumo_fatos, proxima_acao, proxima_acao_em
+  FROM fichas_clientes WHERE id = $1`, [ag1?.ficha_id])).rows[0];
+ok(fAg?.advogado_id === adv.caio && fAg.status_atendimento === "agendado" && fAg.etapa_funil === "horario_confirmado" && fAg.origem_cadastro === "outbound"
+  && fAg.tipo_caso === "tributario_execucao_fiscal" && new Date(fAg.proxima_acao_em).getTime() === new Date(h1.slots[0].inicio).getTime(),
+  "Ficha: responsável = advogado da reunião, 'agendado' (horário confirmado), tipo de caso e próxima ação na data da reunião");
+ok(!/529\.?982/.test(fAg?.resumo_fatos ?? "") && /Resumo da qualificação/.test(fAg?.resumo_fatos ?? ""), "Resumo da conversa vai para a ficha sem o CPF");
+ok((await db.query("SELECT motor_lead_id, origem FROM crm_outbound_leads WHERE ficha_id = $1", [ag1?.ficha_id])).rows[0]?.origem === "agente_ia", "Lead do Motor registrado com origem agente_ia");
+const ultDepois = (await db.query("SELECT ultima_atribuicao FROM advogados WHERE id = $1", [adv.caio])).rows[0].ultima_atribuicao;
+ok(ultDepois && (!ultAntes || new Date(ultDepois) > new Date(ultAntes)), "Rodízio: ultima_atribuicao do advogado atualizada");
+const gAg = (await db.query("SELECT ficha_id, status, area_juridica, titulo_evento FROM agenda_advogados WHERE id = $1", [ag1?.agenda_id])).rows[0];
+ok(gAg?.status === "confirmado" && gAg.ficha_id === ag1.ficha_id && gAg.area_juridica === "tributario" && /Empresa Agenda Ltda/.test(gAg.titulo_evento),
+  "Reunião gravada na agenda do advogado, como o dfu_confirmar do bot");
+ok(ag1?.aviso_whatsapp === "pendente" && (await notifs(ag1.agenda_id)).length === 1, "Gatilho de sempre gera o aviso no WhatsApp do advogado");
+ok(ag1?.google_calendar === "desativado", "Sem conta Google ativa: nada na fila do Google Calendar (como no atendimento do bot)");
+const ag1b = await agendarIa(baseAg);
+ok(ag1b?.ok === true && ag1b.duplicado === true && ag1b.agenda_id === ag1.agenda_id
+  && (await db.query("SELECT count(*)::int AS n FROM agenda_advogados WHERE ficha_id = $1", [ag1.ficha_id])).rows[0].n === 1, "Pedido repetido pelo Motor não duplica a reunião");
+const agOcup = await agendarIa({ ...baseAg, lead_id: null, telefone: "5565981110003", nome: "Outro Lead", advogado_id: adv.caio });
+ok(agOcup?.motivo === "indisponivel" && agOcup.detalhe === "agenda_ocupada"
+  && (await db.query("SELECT count(*)::int AS n FROM fichas_clientes WHERE telefone = '5565981110003'")).rows[0].n === 0,
+  "Horário já ocupado: recusado sem criar ficha");
+ok((await agendarIa({ ...baseAg, lead_id: null, telefone: "5565981110003", nome: "Outro Lead" }))?.detalhe === "sem_advogado_livre", "Sem advogado indicado e ninguém livre na área: recusado");
+// Grade do Caio neste ponto (seção 8k): todos os dias, 12h–14h. 20h fica fora do expediente.
+const agFora = await agendarIa({ ...baseAg, telefone: "5565981110004", advogado_id: adv.caio, data_hora_inicio: iso(await em(dom, "20:00")) });
+ok(agFora?.motivo === "indisponivel" && agFora.detalhe === "fora_expediente", "Fora da grade do advogado: recusado (mesmo motor da v15)");
+for (const [extra, motivo, desc] of [
+  [{ advogado_id: adv.karolina }, "advogado_fora_da_area", "Advogado que não atende a área"],
+  [{ data_hora_inicio: "2030-01-10T10:00:00" }, "horario_invalido", "Horário sem fuso (a Edge converte o de Cuiabá)"],
+  [{ data_hora_inicio: iso(Date.now() - 3_600_000) }, "horario_invalido", "Horário no passado"],
+  [{ telefone: "556533334444" }, "telefone_invalido", "Telefone fora do padrão"],
+  [{ link_reuniao: "javascript:alert(1)" }, "link_invalido", "Link que não é https"],
+  [{ duracao_minutos: 5 }, "duracao_invalida", "Duração fora de 15–240 min"],
+]) {
+  ok((await agendarIa({ ...baseAg, telefone: "5565981110005", ...extra }))?.motivo === motivo, `${desc}: recusado (${motivo})`);
+}
+const agDif = await agendarIa({ ...baseAg, advogado_id: adv.fernanda, data_hora_inicio: iso(h1.slots[1].inicio) });
+ok(agDif?.motivo === "advogado_diferente_do_responsavel" && agDif.advogado_id === adv.caio, "Lead já com responsável: reunião com outro advogado é recusada");
+const agAna = await agendarIa({ ...baseAg, lead_id: null, telefone: telAna, nome: "Lead da Estagiária", data_hora_inicio: iso(hAna.slots[0].inicio) });
+const fAna = (await db.query("SELECT advogado_id FROM fichas_clientes WHERE id = $1", [rAnaO.ficha_id])).rows[0];
+ok(agAna?.ok === true && agAna.advogado_id === adv.fernanda && agAna.ficha_id === rAnaO.ficha_id && fAna.advogado_id === adv.ana,
+  `Ficha da estagiária: reunião com a supervisora e a ficha continua da estagiária${agAna?.motivo ? " — " + agAna.motivo : ""}`);
+// Google Calendar ligado para o advogado: a reunião entra na fila do worker (gatilho da v3).
+await db.query("INSERT INTO agenda_google_contas (advogado_id, google_calendar_id, ativo) VALUES ($1, 'caio@agenda.teste', true) ON CONFLICT (advogado_id) DO UPDATE SET ativo = true", [adv.caio]);
+const agG = await agendarIa({ ...baseAg, lead_id: null, telefone: "5565981110006", nome: "Lead Google", empresa: null, area_caso: "outro",
+  data_hora_inicio: iso(h1.slots[1].inicio), duracao_minutos: 30, link_reuniao: "https://meet.google.com/abc-defg-hij" });
+const gG = (await db.query("SELECT data_hora_fim - data_hora_inicio AS dur, link_reuniao FROM agenda_advogados WHERE id = $1", [agG?.agenda_id])).rows[0];
+ok(agG?.ok === true && agG.google_calendar === "na_fila" && agG.tipo_caso === "outro" && agG.area === "tributario" && gG?.link_reuniao === "https://meet.google.com/abc-defg-hij",
+  `Conta Google ativa: reunião na fila do Google Calendar; "Outro" usa a área padrão${agG?.motivo ? " — " + agG.motivo + " " + (agG.detalhe ?? "") : ""}`);
+ok(gG && (gG.dur.minutes === 30 || /00:30:00/.test(String(gG.dur))), "Duração pedida pela IA (30 min) gravada");
+await db.query("DELETE FROM agenda_google_contas WHERE advogado_id = $1", [adv.caio]);
+// Aviso no WhatsApp: o worker recebe empresa e tipo de caso.
+const idAviso = (await db.query("SELECT id FROM crm_notificacoes_reuniao WHERE agenda_id = $1", [ag1?.agenda_id])).rows[0]?.id;
+const avisoAg = (await comoServico("SELECT * FROM crm_notificacoes_retirar(100)")).find((n) => n.id === idAviso);
+ok(avisoAg?.empresa === "Empresa Agenda Ltda" && avisoAg.tipo_caso === "tributario_execucao_fiscal" && avisoAg.cliente_nome === "Lead Agenda IA"
+  && avisoAg.cliente_telefone === "5565981110002" && avisoAg.agenda_ativa === true, "Worker do aviso recebe cliente, empresa e tipo de caso");
+// Quem lê os agendamentos da IA: a regra da ficha.
+ok((await como("caio", "SELECT empresa FROM crm_outbound_agendamentos WHERE ficha_id = $1", [ag1?.ficha_id])).rows.length === 1
+  && (await como("fernanda", "SELECT empresa FROM crm_outbound_agendamentos WHERE ficha_id = $1", [ag1?.ficha_id])).rows.length === 1, "Responsável e sócia leem o agendamento");
+for (const quem of ["karolina", "mkt", "dev", "anon"]) {
+  ok((await como(quem, "SELECT empresa FROM crm_outbound_agendamentos WHERE ficha_id = $1", [ag1?.ficha_id])).rows.length === 0, `${quem} não lê o agendamento da IA`);
+}
+ok((await como("caio", "INSERT INTO crm_outbound_agendamentos (agenda_id, ficha_id) VALUES ($1, $2)", [ag1?.agenda_id, ag1?.ficha_id])).erro !== null, "Ninguém grava agendamento da IA pela API");
+
 console.log("\n9. Catálogo do banco");
 const semRls = (await db.query("SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")).rows;
 ok(semRls.length === 0, `Todas as tabelas do public com RLS${semRls.length ? ": faltam " + semRls.map((r) => r.relname).join(", ") : ""}`);

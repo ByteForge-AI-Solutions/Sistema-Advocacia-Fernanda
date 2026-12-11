@@ -35,6 +35,60 @@ export interface CampanhaOutbound {
   respondidos: number;
   falhas: number;
   created_at: string;
+  /** v24: guardado no CRM (crm_outbound_campanhas), não no Motor. NULL = campanha anterior à v24. */
+  tipo_caso?: TipoCasoOutbound | null;
+}
+
+// ------------------------------------------------------------------ v24: área / tipo de caso
+// Mesma lista do CHECK `fichas_tipo_caso_valido` / `crm_outbound_campanhas`, de `TIPOS_CASO` da Edge
+// receber-lead-outbound (payload.ts) e dos rótulos do aviso de reunião (mensagem.ts).
+export const TIPOS_CASO_OUTBOUND = [
+  "tributario_execucao_fiscal", "trabalhista", "civel", "previdenciario", "empresarial", "cartorario_reurb", "outro",
+] as const;
+export type TipoCasoOutbound = (typeof TIPOS_CASO_OUTBOUND)[number];
+
+/** Rótulo, área canônica do CRM (fila e rodízio; "outro" = área padrão do webhook) e cor do selo. */
+export const TIPO_CASO_INFO: Record<TipoCasoOutbound, { label: string; area: string | null; classe: string }> = {
+  tributario_execucao_fiscal: { label: "Tributário / Execução Fiscal", area: "tributario", classe: "bg-amber-50 text-amber-800 ring-amber-600/25" },
+  trabalhista: { label: "Trabalhista", area: "trabalhista", classe: "bg-sky-50 text-sky-800 ring-sky-600/25" },
+  civel: { label: "Cível", area: "civil", classe: "bg-indigo-50 text-indigo-800 ring-indigo-600/25" },
+  previdenciario: { label: "Previdenciário", area: "previdenciario", classe: "bg-emerald-50 text-emerald-800 ring-emerald-600/25" },
+  empresarial: { label: "Empresarial", area: "empresarial", classe: "bg-violet-50 text-violet-800 ring-violet-600/25" },
+  cartorario_reurb: { label: "Cartorário / REURB", area: "cartorario_reurb", classe: "bg-teal-50 text-teal-800 ring-teal-600/25" },
+  outro: { label: "Outro", area: null, classe: "bg-slate-100 text-slate-700 ring-slate-500/25" },
+};
+
+export function ehTipoCasoOutbound(v: unknown): v is TipoCasoOutbound {
+  return typeof v === "string" && (TIPOS_CASO_OUTBOUND as readonly string[]).includes(v);
+}
+
+/**
+ * Põe o tipo de caso (e a área, quando há) em `dados_extras` de cada lead do lote. O Motor devolve
+ * dados_extras no aviso de resposta (receber-lead-outbound) e à IA: é assim que a ficha nasce na área certa
+ * com o selo. Valor vindo da planilha com essas chaves é sobrescrito pelo da campanha.
+ */
+export function injetarTipoCaso<T>(leads: T[], tipo: TipoCasoOutbound | null): T[] {
+  if (!tipo) return leads;
+  const area = TIPO_CASO_INFO[tipo].area;
+  return leads.map((l) => {
+    if (!l || typeof l !== "object" || Array.isArray(l)) return l;
+    const lead = l as Record<string, unknown>;
+    const extras = lead.dados_extras && typeof lead.dados_extras === "object" && !Array.isArray(lead.dados_extras)
+      ? { ...(lead.dados_extras as Record<string, unknown>) }
+      : {};
+    extras.tipo_caso = tipo;
+    if (area) extras.area_juridica = area;
+    else delete extras.area_juridica;
+    return { ...lead, dados_extras: extras } as T;
+  });
+}
+
+/** Junta o tipo de caso (do CRM) às campanhas que vêm do Motor. */
+export function aplicarTiposCaso<C extends { id: string }>(campanhas: C[], mapa: Map<string, string>): (C & { tipo_caso: TipoCasoOutbound | null })[] {
+  return campanhas.map((c) => {
+    const t = mapa.get(c.id);
+    return { ...c, tipo_caso: ehTipoCasoOutbound(t) ? t : null };
+  });
 }
 
 export interface MetricasOutbound {
@@ -572,6 +626,8 @@ export function descreverJanela(c: Partial<JanelaDisparo> | null | undefined): s
 
 export interface NovaCampanha extends JanelaDisparo {
   nome: string;
+  /** v24: obrigatório; vai para o CRM (crm_outbound_campanhas), não para o Motor. */
+  tipo_caso: TipoCasoOutbound | "";
   template_nome: string;
   template_idioma: string;
   variaveis_mapeamento: string[];
@@ -586,6 +642,7 @@ export interface NovaCampanha extends JanelaDisparo {
 export function validarNovaCampanha(c: NovaCampanha, template?: TemplateCatalogo | null): Partial<Record<keyof NovaCampanha, string>> {
   const e: Partial<Record<keyof NovaCampanha, string>> = {};
   if (!c.nome.trim() || c.nome.trim().length > 120) e.nome = "Informe o nome da campanha (até 120 caracteres).";
+  if (!ehTipoCasoOutbound(c.tipo_caso)) e.tipo_caso = "Escolha a área / tipo de caso da campanha.";
   if (template === null || (template === undefined && !c.template_nome.trim())) e.template_nome = "Escolha um dos templates do catálogo.";
   else if (!/^[a-z0-9_]{1,512}$/.test(c.template_nome.trim())) e.template_nome = "Use o nome exato do template aprovado na Meta (minúsculas, números e _).";
   else if (template && template.nome !== c.template_nome) e.template_nome = "Template diferente do escolhido no catálogo.";

@@ -25,6 +25,7 @@ globalThis.fetch = (async (entrada: URL | string | Request, init: RequestInit = 
   const url = entrada instanceof Request ? entrada.url : String(entrada);
   saidas.push({ url, init });
   if (url.endsWith("/rest/v1/rpc/crm_outbound_receber_lead")) return respostaRpc();
+  if (url.endsWith("/rest/v1/rpc/crm_outbound_tipo_caso_definir")) return new Response("true", { status: 200 });
   throw new Error(`fetch inesperado: ${url}`);
 }) as typeof fetch;
 
@@ -191,4 +192,22 @@ test("v23: tipos errados no topo recusam; itens ruins do histórico são descart
   assert.equal(longo.at(-1)!.conteudo, `m${MAX_HISTORICO + 19}`, "ficam as mensagens mais recentes");
   const resumo = validarPayload({ ...PAYLOAD_IA, resumo_qualificacao: "r".repeat(9000) }, "tributario");
   assert.ok(resumo.ok && resumo.lead.resumo_qualificacao!.length === 4000, "resumo longo é cortado, não recusado");
+});
+
+test("v24: tipo de caso da campanha (dados_extras.tipo_caso) vai para a ficha; valor fora da lista é ignorado", async () => {
+  const r = validarPayload({ ...PAYLOAD_MOTOR, dados_extras: { area_juridica: "tributario", tipo_caso: "Tributario_Execucao_Fiscal" } }, "civil");
+  assert.ok(r.ok && r.tipoCaso === "tributario_execucao_fiscal" && r.area === "tributario");
+  const x = validarPayload({ ...PAYLOAD_MOTOR, dados_extras: { tipo_caso: "penal" } }, "tributario");
+  assert.ok(x.ok && x.tipoCaso === null);
+  assert.ok(validarPayload(PAYLOAD_MOTOR, "tributario").ok);
+
+  saidas.length = 0;
+  respostaRpc = () => new Response(JSON.stringify({ ok: true, ficha_id: "f1d2c3b4-0000-4000-8000-000000000001", nova: true }), { status: 200 });
+  const res = await post({ ...PAYLOAD_MOTOR, dados_extras: { tipo_caso: "trabalhista", cidade: "Cuiabá" } });
+  assert.equal(res.status, 200);
+  assert.equal(saidas.length, 2, "grava a ficha e depois o tipo de caso");
+  assert.ok(saidas[1].url.endsWith("/rpc/crm_outbound_tipo_caso_definir"));
+  assert.deepEqual(JSON.parse(String(saidas[1].init.body)), { p_ficha: "f1d2c3b4-0000-4000-8000-000000000001", p_tipo: "trabalhista" });
+  assert.equal(saidas[1].init.redirect, "error");
+  assert.equal(String(saidas[0].init.body).includes("Cuiabá"), false, "dados_extras não vai ao banco");
 });

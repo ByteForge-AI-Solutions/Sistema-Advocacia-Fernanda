@@ -18,6 +18,9 @@
  * (agente de IA "Cláudia"); a RPC grava a conversa em crm_outbound_mensagens e o resumo em
  * crm_outbound_leads (migração 20261210_v23_outbound_historico_ia.sql).
  *
+ * v24: se o lead traz o tipo de caso da campanha (o CRM o põe em cada lead na importação), a ficha recebe
+ * o selo na fila (crm_outbound_tipo_caso_definir; falha aqui não derruba o aviso: a ficha já foi gravada).
+ *
  * Respostas: 200 = gravado (o Motor marca enviado_crm); 4xx/5xx = o Motor desfaz a marca e o lead pode
  * ser reenviado pelo próprio Motor ("reenviar_crm").
  */
@@ -85,10 +88,13 @@ Deno.serve(async (req: Request) => {
 
   try {
     const r = (await rpc("crm_outbound_receber_lead", { p_lead: v.lead, p_area: v.area })) as
-      | { ok: true; nova: boolean }
+      | { ok: true; nova: boolean; ficha_id?: string }
       | { ok: false; motivo: string }
       | null;
-    if (r?.ok) return responder(200, { ok: true, nova: r.nova });
+    if (r?.ok) {
+      if (v.tipoCaso && r.ficha_id) await rpc("crm_outbound_tipo_caso_definir", { p_ficha: r.ficha_id, p_tipo: v.tipoCaso }).catch(() => null);
+      return responder(200, { ok: true, nova: r.nova });
+    }
     const motivo = r && !r.ok ? r.motivo : "sem_resposta";
     if (motivo === "limite") return responder(429, { erro: "Limite de leads por hora atingido." }, { "retry-after": "600" });
     if (motivo === "telefone_invalido") return responder(422, { erro: "telefone inválido" });

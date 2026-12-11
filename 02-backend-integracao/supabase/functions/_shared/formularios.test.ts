@@ -90,6 +90,16 @@ test("Aviso de reunião: quando (dia da semana e horário de Brasília), cliente
   assert.equal(variaveisAviso({ ...AVISO, canal: "presencial", local_ou_link: "Rua A, 10" })[4], "Presencial no escritório — Rua A, 10");
 });
 
+test("Aviso de reunião (v24): reunião da prospecção traz empresa e tipo de caso, ainda com 5 variáveis", () => {
+  const vars = variaveisAviso({ ...AVISO, empresa: "Empresa\nExemplo Ltda", tipo_caso: "tributario_execucao_fiscal" });
+  assert.equal(vars.length, 5);
+  assert.equal(vars[2], "Cliente Teste (Empresa Exemplo Ltda) — +55 (66) 90000-0000");
+  assert.equal(vars[3], "Direito Tributário — Tributário / Execução Fiscal");
+  assert.equal(variaveisAviso({ ...AVISO, tipo_caso: "outro" })[3], "Direito Tributário", "\"Outro\" não polui a área");
+  assert.equal(variaveisAviso({ ...AVISO, tipo_caso: "inventado" })[3], "Direito Tributário");
+  assert.ok(montarMensagem({ ...AVISO, empresa: "Empresa Exemplo Ltda" }).includes("Cliente: Cliente Teste (Empresa Exemplo Ltda)"));
+});
+
 test("Aviso de reunião: template aprovado quando configurado; senão texto", () => {
   const t = corpoWhatsapp("5566999001122", AVISO, "aviso_reuniao_advogado");
   assert.equal(t.type, "template");

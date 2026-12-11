@@ -17,10 +17,18 @@
  *
  * Funções puras (testáveis no Node). Chaves desconhecidas são ignoradas, para uma versão nova do Motor
  * não derrubar o repasse; os tipos das chaves conhecidas são conferidos. `dados_extras` (colunas livres
- * da planilha) não é repassado ao banco (LGPD), exceto `area_juridica`, se for uma das 6 áreas canônicas.
+ * da planilha) não é repassado ao banco (LGPD), exceto `area_juridica`, se for uma das 6 áreas canônicas,
+ * e (v24) `tipo_caso`, se for um dos TIPOS_CASO (o CRM põe os dois em cada lead na importação).
  */
 export const AREAS_JURIDICAS = ["trabalhista", "empresarial", "civil", "cartorario_reurb", "previdenciario", "tributario"] as const;
 export type AreaJuridica = (typeof AREAS_JURIDICAS)[number];
+
+/** v24: tipo de caso da campanha. Mesma lista do CHECK da v24 e de TIPOS_CASO (CRM, outbound-regras.ts). */
+export const TIPOS_CASO = ["tributario_execucao_fiscal", "trabalhista", "civel", "previdenciario", "empresarial", "cartorario_reurb", "outro"] as const;
+export type TipoCaso = (typeof TIPOS_CASO)[number];
+export function ehTipoCaso(v: unknown): v is TipoCaso {
+  return typeof v === "string" && (TIPOS_CASO as readonly string[]).includes(v);
+}
 
 export const AUTORES_MENSAGEM = ["lead", "ia", "operador", "campanha", "cadencia", "crm"] as const;
 export type AutorMensagem = (typeof AUTORES_MENSAGEM)[number];
@@ -54,7 +62,7 @@ export interface LeadOutbound {
 }
 
 export type ResultadoPayload =
-  | { ok: true; lead: LeadOutbound; area: AreaJuridica }
+  | { ok: true; lead: LeadOutbound; area: AreaJuridica; tipoCaso: TipoCaso | null }
   | { ok: false; erro: string };
 
 const TELEFONE_E164_BR = /^55[1-9][0-9]9[0-9]{8}$/;
@@ -91,11 +99,14 @@ export function validarPayload(corpo: unknown, areaPadrao: AreaJuridica): Result
     const primeira_resposta = texto(c.primeira_resposta, 4096, "primeira_resposta", false) ?? "";
 
     let area: AreaJuridica = areaPadrao;
+    let tipoCaso: TipoCaso | null = null;
     const extras = c.dados_extras;
     if (extras !== null && extras !== undefined) {
       if (typeof extras !== "object" || Array.isArray(extras)) return { ok: false, erro: "dados_extras deve ser um objeto" };
       const pedida = (extras as Record<string, unknown>).area_juridica;
       if (typeof pedida === "string" && ehAreaJuridica(pedida.trim().toLowerCase())) area = pedida.trim().toLowerCase() as AreaJuridica;
+      const tipo = (extras as Record<string, unknown>).tipo_caso;
+      if (typeof tipo === "string" && ehTipoCaso(tipo.trim().toLowerCase())) tipoCaso = tipo.trim().toLowerCase() as TipoCaso;
     }
     const lead_id = texto(c.lead_id, 64, "lead_id", false);
     if (lead_id !== null && !UUID.test(lead_id)) return { ok: false, erro: "lead_id deve ser um uuid" };
@@ -115,6 +126,7 @@ export function validarPayload(corpo: unknown, areaPadrao: AreaJuridica): Result
       ok: true,
       lead: { nome, telefone, empresa, segmento, campanha_nome, primeira_resposta, lead_id, origem, resumo_qualificacao, historico },
       area,
+      tipoCaso,
     };
   } catch (e) {
     return { ok: false, erro: (e as Error).message };

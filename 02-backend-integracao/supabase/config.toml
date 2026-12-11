@@ -472,3 +472,10 @@ verify_jwt = false
 # conferido antes do limite por IP. Banco só pela RPC crm_outbound_receber_lead.
 [functions.receber-lead-outbound]
 verify_jwt = false
+
+# v24: agenda da IA da Prospecção Outbound (horários livres e marcação de reunião). O Motor não envia JWT
+# do Supabase: mesmo x-outbound-webhook-token do receber-lead-outbound (32+ caracteres; sem ele, 503),
+# conferido antes do limite por IP. O CRM (Next) só repassa as rotas /api/outbound/horarios-disponiveis e
+# /api/outbound/agendar-reuniao para cá; a chave de servidor fica nesta função.
+[functions.outbound-agenda]
+verify_jwt = false

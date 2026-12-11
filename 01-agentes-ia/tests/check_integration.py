@@ -347,7 +347,9 @@ if shutil.which('node'):
                  # v20: Kanban (SLA/prazo fatal, ordenação, filtros, contadores e cargos).
                  str(CLI/'tests/kanban.test.mjs'),
                  # v22: webhook do Motor Outbound e regras da tela (telefone E.164, CSV/XLSX, lotes).
-                 str(FN/'receber-lead-outbound/receber-lead-outbound.test.ts'),str(CLI/'tests/outbound.test.mjs')]
+                 str(FN/'receber-lead-outbound/receber-lead-outbound.test.ts'),str(CLI/'tests/outbound.test.mjs'),
+                 # v24: agenda da IA da prospecção (fuso de Cuiabá, contrato, token, RPCs e workers).
+                 str(FN/'outbound-agenda/outbound-agenda.test.ts')]
     r=subprocess.run(['node','--test',*testes_node],capture_output=True,text=True,encoding='utf-8',timeout=300)
     assert r.returncode==0, 'testes das Edge Functions/CSV falharam:\n'+r.stdout[-2000:]+r.stderr[-1000:]
     edge_msg=[l for l in r.stdout.splitlines() if l.startswith('ℹ pass')]
@@ -755,6 +757,42 @@ assert env23.index('contatoBloqueadoNoCrm(') < env23.index('chamarMotor('), '/te
 assert 'registrarEnvio(' in env23, '/templates/enviar: limite de envios por usuário'
 assert 'resumirHistoricoMotor(' in (CLI/'src/app/api/outbound/historico/route.ts').read_text(encoding='utf-8'), '/historico: dados_extras e ids do Motor não vão ao navegador'
 assert 'marketing_digital' in (CLI/'src/components/leads/jornada-lead-modal.tsx').read_text(encoding='utf-8'), 'Jornada: conversa da prospecção fora do marketing'
+
+# v24: tipo de caso da campanha e agenda da IA (horários livres e reunião). Sem SECURITY DEFINER; RPCs só da
+# service_role; reunião pelo mesmo INSERT do bot (gatilhos de grade, sobreposição, Google e aviso no WhatsApp).
+v24=(MIG/'20261211_v24_outbound_tipo_caso_agendamento_ia.sql').read_text(encoding='utf-8')
+v24_sem_coment=re.sub(r'--[^\n]*', '', v24)
+assert '20261211_v24_outbound_tipo_caso_agendamento_ia.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v24 na lista MIGRACOES'
+assert 'SECURITY DEFINER' not in v24_sem_coment, 'v24: nenhuma função SECURITY DEFINER'
+for fn24 in ('crm_outbound_tipo_caso(text)', 'crm_outbound_tipo_caso_definir(uuid, text)', 'crm_outbound_horarios(text, uuid, text, integer, integer, integer)',
+             'crm_outbound_agendar_reuniao(jsonb, text)', 'crm_notificacoes_retirar(integer)'):
+    assert re.search(r'REVOKE ALL ON FUNCTION[^;]*public\.'+re.escape(fn24)+r'[^;]*FROM PUBLIC, anon, authenticated;', v24), f'v24: {fn24} só da service_role'
+assert 'GRANT INSERT (motor_campanha_id, tipo_caso) ON public.crm_outbound_campanhas TO authenticated' in v24, 'v24: CRM grava só o tipo da campanha (autoria pelo banco)'
+assert 'GRANT SELECT ON public.crm_outbound_agendamentos TO authenticated' in v24 and 'crm_pode_acessar_ficha_id(ficha_id)' in v24, 'v24: agendamentos só leitura, pela visibilidade da ficha'
+assert 'crm_slot_motivo(' in v24 and 'INSERT INTO public.agenda_advogados' in v24, 'v24: grade e agenda do atendimento receptivo (mesmos gatilhos)'
+assert 'GRANT UPDATE' not in v24_sem_coment, 'v24: tipo_caso fora do GRANT de UPDATE (só o servidor grava)'
+OAG=FN/'outbound-agenda'
+oag=(OAG/'index.ts').read_text(encoding='utf-8')
+for arq in (OAG/'index.ts', OAG/'regras.ts'):
+    t24=arq.read_text(encoding='utf-8')
+    assert 'console.' not in t24, f'outbound-agenda/{arq.name} não deve logar'
+    n_fetch=len(re.findall(r'(?<![\w.])fetch\(', t24)); n_redir=t24.count('redirect: "error"')
+    assert n_redir>=n_fetch, f'outbound-agenda/{arq.name}: {n_fetch} fetch e só {n_redir} com redirect: "error"'
+    assert not re.search(r'if \(bloqueado\(ip\)\) return', t24), f'outbound-agenda/{arq.name}: bloqueio por IP antes da autenticação'
+assert 'const MIN_TOKEN = 32' in oag and 'token.length < MIN_TOKEN' in oag, 'outbound-agenda: sem OUTBOUND_WEBHOOK_TOKEN forte a função fica fechada'
+assert oag.index('fixedTimeEquals(req.headers.get("x-outbound-webhook-token")') < oag.index('bloqueado(ip)'), 'outbound-agenda: token antes do limite por IP'
+assert 'rpc("crm_outbound_horarios"' in oag and 'rpc("crm_outbound_agendar_reuniao"' in oag, 'outbound-agenda: banco só pelas RPCs'
+assert re.search(r'\[functions\.outbound-agenda\]\s*\nverify_jwt = false', cfg_supa), 'outbound-agenda no config.toml'
+srv24=(CLI/'src/lib/outbound-agenda-servidor.ts').read_text(encoding='utf-8')
+assert 'redirect: "error"' in srv24 and 'SERVICE_ROLE' not in srv24 and 'OUTBOUND_WEBHOOK_TOKEN' not in srv24.split('*/', 1)[1], 'rotas da agenda da IA: só repassam à Edge (sem chave de servidor nem token no Next)'
+for rota in ('horarios-disponiveis', 'agendar-reuniao'):
+    assert 'repassarParaAgenda(req' in (CLI/f'src/app/api/outbound/{rota}/route.ts').read_text(encoding='utf-8'), f'/api/outbound/{rota}'
+assert 'tipo_caso' not in (CLI/'src/app/api/outbound/campanhas/route.ts').read_text(encoding='utf-8').split('const CRIAR')[1].split(';')[0], 'tipo_caso não vai ao Motor (schema estrito)'
+assert 'injetarTipoCaso(' in (CLI/'src/app/api/outbound/importar-lote/route.ts').read_text(encoding='utf-8'), 'importação: tipo de caso lido do CRM, não do navegador'
+for f in (CLI/'src').rglob('*.ts*'):
+    if f.name not in ('tipo-caso-ficha.ts',) and re.search(r'from\("fichas_clientes"\)[^;]*tipo_caso', f.read_text(encoding='utf-8')):
+        raise AssertionError(f'fichas_clientes.tipo_caso só é lido em src/lib/tipo-caso-ficha.ts ({f.name})')
+assert not re.search(r'\.(update|insert|upsert|delete|rpc)\(', (CLI/'src/lib/tipo-caso-ficha.ts').read_text(encoding='utf-8')), 'tipo-caso-ficha.ts deve ser só leitura'
 
 # v3: o item virou "Atendimentos" (inbox bot + humano); o que importa é a rota no menu.
 assert '"/painel/atendimentos"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')

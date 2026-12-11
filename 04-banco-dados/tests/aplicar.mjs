@@ -28,6 +28,7 @@ export const MIGRACOES = [
   "20261206_v21_hardening_seguranca.sql",
   "20261208_v22_prospeccao_outbound.sql",
   "20261210_v23_outbound_historico_ia.sql",
+  "20261211_v24_outbound_tipo_caso_agendamento_ia.sql",
 ];
 
 export async function montarBanco(raizRepo, migracoes = MIGRACOES) {

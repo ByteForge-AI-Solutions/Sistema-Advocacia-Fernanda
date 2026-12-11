@@ -8,6 +8,8 @@ import {
   DIA_SEMANA_ISO_LABEL,
   FUSO_OUTBOUND,
   JANELA_PADRAO_OUTBOUND,
+  TIPOS_CASO_OUTBOUND,
+  TIPO_CASO_INFO,
   TIPO_VARIAVEL_LABEL,
   descreverDias,
   montarMapeamento,
@@ -18,6 +20,7 @@ import {
   type CampanhaOutbound,
   type NovaCampanha,
   type TemplateCatalogo,
+  type TipoCasoOutbound,
   type TipoVariavel,
   type VariavelTemplate,
 } from "@/lib/outbound-regras";
@@ -28,6 +31,7 @@ export const campoOutbound =
 
 const INICIAL = {
   nome: "",
+  tipo_caso: "" as TipoCasoOutbound | "",
   limite_diario: 250,
   lote_por_minuto: 15,
   horario_inicio: JANELA_PADRAO_OUTBOUND.horario_inicio,
@@ -73,6 +77,7 @@ export function NovaCampanhaForm({ catalogo, carregandoCatalogo, erroCatalogo, o
     }
     const campanha: NovaCampanha = {
       nome: dados.nome.trim(),
+      tipo_caso: dados.tipo_caso,
       template_nome: template?.nome ?? "",
       template_idioma: template?.idioma ?? "pt_BR",
       variaveis_mapeamento: mapa.mapeamento,
@@ -117,6 +122,23 @@ export function NovaCampanhaForm({ catalogo, carregandoCatalogo, erroCatalogo, o
           <input value={dados.nome} maxLength={120} onChange={(e) => setDados((d) => ({ ...d, nome: e.target.value }))}
             className={`${campoOutbound} mt-1`} placeholder="Ex.: Execução fiscal — dezembro" aria-invalid={!!erros.nome} />
           {msg("nome")}
+        </label>
+
+        <label className="block text-xs font-medium text-slate-600">
+          Área / tipo de caso <span className="text-red-700" aria-hidden>*</span>
+          <select value={dados.tipo_caso} required aria-required aria-invalid={!!erros.tipo_caso}
+            onChange={(e) => {
+              setDados((d) => ({ ...d, tipo_caso: e.target.value as TipoCasoOutbound | "" }));
+              setErros((x) => ({ ...x, tipo_caso: undefined }));
+            }}
+            className={`${campoOutbound} mt-1`}>
+            <option value="" disabled>Escolha a área do caso</option>
+            {TIPOS_CASO_OUTBOUND.map((t) => <option key={t} value={t}>{TIPO_CASO_INFO[t].label}</option>)}
+          </select>
+          <span className="mt-1 block text-xs font-normal text-slate-500">
+            Vai em cada lead para o Motor e para a IA; a ficha de quem responder entra nessa área, com o selo na fila.
+          </span>
+          {msg("tipo_caso")}
         </label>
 
         <div>

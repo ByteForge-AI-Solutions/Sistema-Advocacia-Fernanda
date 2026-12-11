@@ -1,6 +1,7 @@
-import { Bot, ClipboardList, GraduationCap, Send, UserPen, UserRound, UserRoundX } from "lucide-react";
+import { Bot, Briefcase, ClipboardList, GraduationCap, Send, UserPen, UserRound, UserRoundX } from "lucide-react";
 import { AREAS_JURIDICAS, isAreaJuridica } from "@/lib/advogados";
 import { ORIGEM_INFO, type OrigemFicha } from "@/lib/origem-ficha";
+import { TIPO_CASO_INFO, type TipoCasoOutbound } from "@/lib/outbound-regras";
 import {
   PRIORIDADE_LABEL,
   STATUS_LABEL,
@@ -94,6 +95,18 @@ export function OrigemBadge({ origem }: { origem: OrigemFicha }) {
     <span title={info.descricao} className={`${base} bg-slate-50 text-slate-500 ring-slate-200`}>
       <Icone className="size-3.5" aria-hidden />
       <span className="sr-only">Origem: </span>
+      {info.label}
+    </span>
+  );
+}
+
+/** Tipo de caso da campanha de prospecção (v24), gravado pelo servidor. */
+export function TipoCasoBadge({ tipo }: { tipo: TipoCasoOutbound }) {
+  const info = TIPO_CASO_INFO[tipo];
+  return (
+    <span title="Área / tipo de caso da campanha de prospecção" className={`${base} ${info.classe}`}>
+      <Briefcase className="size-3.5" aria-hidden />
+      <span className="sr-only">Tipo de caso: </span>
       {info.label}
     </span>
   );

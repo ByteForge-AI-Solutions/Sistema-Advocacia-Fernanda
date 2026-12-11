@@ -27,9 +27,11 @@ import { GerarDocumentosModal } from "@/components/documentos/gerar-documentos-m
 import { TelefoneAcoes } from "@/components/ui/telefone-acoes";
 import { assumirFicha, type Ficha } from "@/lib/fichas";
 import type { OrigemFicha } from "@/lib/origem-ficha";
+import type { TipoCasoOutbound } from "@/lib/outbound-regras";
 import {
   AreaBadge,
   OrigemBadge,
+  TipoCasoBadge,
   PRIORIDADE_ESTILO,
   PrioridadeBadge,
   SemResponsavelBadge,
@@ -83,6 +85,7 @@ export function FichaCard({
   cadencia,
   perfil,
   origem,
+  tipoCaso,
 }: {
   ficha: Ficha;
   podeAssumir?: boolean;
@@ -93,6 +96,8 @@ export function FichaCard({
   perfil?: Advogado;
   /** Origem gravada pelo servidor (v12). Ausente = etiqueta escondida (sem a v12 ou falha na leitura). */
   origem?: OrigemFicha;
+  /** Tipo de caso da prospecção outbound (v24). Ausente = sem selo. */
+  tipoCaso?: TipoCasoOutbound;
 }) {
   const [expandido, setExpandido] = useState(false);
   const [documentosAberto, setDocumentosAberto] = useState(false);
@@ -169,6 +174,7 @@ export function FichaCard({
               )}
               <AreaBadge area={ficha.area_identificada} />
               {origem && <OrigemBadge origem={origem} />}
+              {tipoCaso && <TipoCasoBadge tipo={tipoCaso} />}
               {semResponsavel ? <SemResponsavelBadge /> : <VinculoBadge estagiario={ficha.estagiario} responsavel={ficha.responsavel} />}
             </div>
           </div>

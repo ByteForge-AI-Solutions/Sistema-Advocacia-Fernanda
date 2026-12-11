@@ -191,7 +191,9 @@ export default function ProspeccaoOutboundPage() {
             <NovaCampanhaForm catalogo={catalogo} carregandoCatalogo={carregandoCatalogo} erroCatalogo={erroCatalogo}
               onRecarregarCatalogo={recarregarCatalogo} onCriada={(c) => {
               setResumo((r) => (r ? { ...r, campanhas: [c, ...r.campanhas] } : r));
-              setAviso(`Campanha "${c.nome}" criada. Importe os leads ao lado.`);
+              setAviso(c.tipo_caso
+                ? `Campanha "${c.nome}" criada. Importe os leads ao lado.`
+                : `Campanha "${c.nome}" criada, mas a área / tipo de caso não foi salva no CRM: os leads irão sem o selo.`);
               recarregar();
             }} />
             <ImportarPlanilha campanhas={campanhas} catalogo={catalogo} onImportado={recarregar} onIniciar={(c) => executarAcao(c, "iniciar")} />

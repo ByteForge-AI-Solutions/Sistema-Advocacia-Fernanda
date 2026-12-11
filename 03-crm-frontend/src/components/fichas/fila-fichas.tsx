@@ -33,6 +33,8 @@ import { NovoAtendimentoModal } from "@/components/fichas/novo-atendimento-modal
 import { Toast } from "@/components/toast";
 import { podeCadastrarAtendimento } from "@/lib/atendimento-manual";
 import { buscarOrigens, type OrigemFicha } from "@/lib/origem-ficha";
+import { buscarTiposCaso } from "@/lib/tipo-caso-ficha";
+import type { TipoCasoOutbound } from "@/lib/outbound-regras";
 
 type Filtro = "todos" | StatusAtendimento;
 /** Filtro do funil (migração v6): todas, só as ativas ou uma etapa. */
@@ -70,6 +72,8 @@ export function FilaFichas({ perfil }: { perfil: Advogado }) {
   const [followup, setFollowup] = useState<DadosFollowup>(SEM_FOLLOWUP);
   // Origem (bot x cadastro manual) gravada pelo servidor; null = sem a v12, etiqueta escondida.
   const [origens, setOrigens] = useState<Map<string, OrigemFicha> | null>(null);
+  // Tipo de caso da prospecção outbound (v24); null = sem a v24, selo escondido.
+  const [tiposCaso, setTiposCaso] = useState<Map<string, TipoCasoOutbound> | null>(null);
   // Momento da última carga: base estável para "vencida/hoje" durante a renderização.
   const [carregadoEm, setCarregadoEm] = useState<Date | null>(null);
   // "+ Novo atendimento" (v12): cadastro manual pela RPC crm_ficha_criar_manual.
@@ -83,19 +87,21 @@ export function FilaFichas({ perfil }: { perfil: Advogado }) {
       .then(async ([dados, membros]) => {
         const ids = dados.map((f) => f.id);
         // Toques e últimas mensagens só fazem sentido com o funil (v6) no banco.
-        const [fu, orig] = await Promise.all([
+        const [fu, orig, tipos] = await Promise.all([
           dados.some((f) => f.funil.disponivel) ? carregarFollowup(ids) : SEM_FOLLOWUP,
           buscarOrigens(ids),
+          buscarTiposCaso(ids),
         ]);
-        return [dados, membros, fu, orig] as const;
+        return [dados, membros, fu, orig, tipos] as const;
       })
       .then(
-        ([dados, membros, fu, orig]) => {
+        ([dados, membros, fu, orig, tipos]) => {
           if (!atual) return;
           setFichas(dados);
           setEquipe(membros);
           setFollowup(fu);
           setOrigens(orig);
+          setTiposCaso(tipos);
           setCarregadoEm(new Date());
           setErro(null);
           setCarregando(false);
@@ -396,7 +402,7 @@ export function FilaFichas({ perfil }: { perfil: Advogado }) {
           <ul className="space-y-3">
             {visiveis.map((ficha) => (
               <li key={ficha.id}>
-                <FichaCard ficha={ficha} podeAssumir={ehTitular(perfil.cargo)} onAlterada={atualizar} cadencia={estados.get(ficha.id)} perfil={perfil} origem={origens?.get(ficha.id)} />
+                <FichaCard ficha={ficha} podeAssumir={ehTitular(perfil.cargo)} onAlterada={atualizar} cadencia={estados.get(ficha.id)} perfil={perfil} origem={origens?.get(ficha.id)} tipoCaso={tiposCaso?.get(ficha.id)} />
               </li>
             ))}
           </ul>

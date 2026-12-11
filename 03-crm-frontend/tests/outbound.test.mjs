@@ -22,7 +22,12 @@ import {
   prepararLeads,
   somarResultados,
   validarNovaCampanha,
+  TIPOS_CASO_OUTBOUND,
+  TIPO_CASO_INFO,
+  aplicarTiposCaso,
+  injetarTipoCaso,
 } from "../src/lib/outbound-regras.ts";
+import { queryHorarios } from "../src/lib/outbound-agenda-servidor.ts";
 import { ErroPlanilha, indiceColuna, lerXlsx } from "../src/lib/xlsx-leitor.ts";
 import {
   detectarColunasVariaveis,
@@ -123,10 +128,44 @@ test("variáveis do template → variaveis_mapeamento do Motor", () => {
 });
 
 test("campanha: mesmas regras do novaCampanhaSchema do Motor", () => {
-  const base = { nome: "Teste", template_nome: "prospeccao_v1", template_idioma: "pt_BR", variaveis_mapeamento: [], limite_diario: 250, lote_por_minuto: 15, ...JANELA_PADRAO_OUTBOUND };
+  const base = { nome: "Teste", template_nome: "prospeccao_v1", template_idioma: "pt_BR", variaveis_mapeamento: [], limite_diario: 250, lote_por_minuto: 15, tipo_caso: "tributario_execucao_fiscal", ...JANELA_PADRAO_OUTBOUND };
   assert.deepEqual(validarNovaCampanha(base), {});
   const e = validarNovaCampanha({ ...base, nome: "", template_nome: "Prospecção V1", template_idioma: "pt-br", limite_diario: 0, lote_por_minuto: 121 });
   assert.deepEqual(Object.keys(e).sort(), ["limite_diario", "lote_por_minuto", "nome", "template_idioma", "template_nome"]);
+});
+
+test("v24 tipo de caso: obrigatório na campanha, vai em cada lead (dados_extras) e vira selo", () => {
+  const base = { nome: "T", template_nome: "prospeccao_v1", template_idioma: "pt_BR", variaveis_mapeamento: [], limite_diario: 250, lote_por_minuto: 15, tipo_caso: "trabalhista", ...JANELA_PADRAO_OUTBOUND };
+  assert.deepEqual(validarNovaCampanha(base), {});
+  assert.ok(validarNovaCampanha({ ...base, tipo_caso: "" }).tipo_caso);
+  assert.ok(validarNovaCampanha({ ...base, tipo_caso: "penal" }).tipo_caso);
+  // Mesma lista do CHECK da v24 e da Edge receber-lead-outbound; área sempre canônica (ou null em "outro").
+  assert.deepEqual([...TIPOS_CASO_OUTBOUND], ["tributario_execucao_fiscal", "trabalhista", "civel", "previdenciario", "empresarial", "cartorario_reurb", "outro"]);
+  const AREAS = ["trabalhista", "empresarial", "civil", "cartorario_reurb", "previdenciario", "tributario"];
+  for (const t of TIPOS_CASO_OUTBOUND) assert.ok(TIPO_CASO_INFO[t].area === null ? t === "outro" : AREAS.includes(TIPO_CASO_INFO[t].area), t);
+  assert.equal(TIPO_CASO_INFO.civel.area, "civil");
+
+  const leads = [
+    { nome: "A", telefone: "5565999990001", dados_extras: { cidade: "Cuiabá", tipo_caso: "forjado", area_juridica: "civil" } },
+    { nome: "B", telefone: "5565999990002" },
+    "lixo",
+  ];
+  const r = injetarTipoCaso(leads, "tributario_execucao_fiscal");
+  assert.deepEqual(r[0].dados_extras, { cidade: "Cuiabá", tipo_caso: "tributario_execucao_fiscal", area_juridica: "tributario" }, "o da campanha vence o da planilha");
+  assert.deepEqual(r[1].dados_extras, { tipo_caso: "tributario_execucao_fiscal", area_juridica: "tributario" });
+  assert.equal(r[2], "lixo", "item inválido segue como veio (o Motor conta em invalidos)");
+  assert.equal(leads[1].dados_extras, undefined, "não altera o original");
+  assert.deepEqual(injetarTipoCaso([{ dados_extras: { area_juridica: "civil" } }], "outro")[0].dados_extras, { tipo_caso: "outro" }, "outro: área padrão do webhook");
+  assert.equal(injetarTipoCaso(leads, null), leads, "campanha sem tipo (anterior à v24): nada muda");
+
+  const camp = aplicarTiposCaso([{ id: "c1" }, { id: "c2" }, { id: "c3" }], new Map([["c1", "civel"], ["c2", "invalido"]]));
+  assert.deepEqual(camp.map((c) => c.tipo_caso), ["civel", null, null]);
+});
+
+test("v24 agenda da IA: a rota só repassa os parâmetros conhecidos", () => {
+  const q = new URLSearchParams("area_caso=trabalhista&telefone=5565999991234&dias=3&apikey=roubada&select=*&duracao_minutos=30");
+  assert.equal(queryHorarios(q), "area_caso=trabalhista&telefone=5565999991234&dias=3&duracao_minutos=30");
+  assert.equal(queryHorarios(new URLSearchParams(`area_caso=${"x".repeat(65)}`)), "", "valor gigante não segue");
 });
 
 test("janela de disparo: 07:00–22:00 (America/Cuiaba), 7 dias no padrão ISO do Motor (1 = segunda, 7 = domingo)", () => {
@@ -134,7 +173,7 @@ test("janela de disparo: 07:00–22:00 (America/Cuiaba), 7 dias no padrão ISO d
   // Fallback da rota: o que faltar recebe o padrão do escritório; o que veio fica.
   assert.deepEqual(comJanelaPadrao({ nome: "X" }), { nome: "X", horario_inicio: "07:00", horario_fim: "22:00", dias_semana: [1, 2, 3, 4, 5, 6, 7] });
   assert.deepEqual(comJanelaPadrao({ horario_inicio: "09:00", dias_semana: [6, 7] }), { horario_inicio: "09:00", horario_fim: "22:00", dias_semana: [6, 7] });
-  const base = { nome: "T", template_nome: "prospeccao_v1", template_idioma: "pt_BR", variaveis_mapeamento: [], limite_diario: 250, lote_por_minuto: 15, ...JANELA_PADRAO_OUTBOUND };
+  const base = { nome: "T", template_nome: "prospeccao_v1", template_idioma: "pt_BR", variaveis_mapeamento: [], limite_diario: 250, lote_por_minuto: 15, tipo_caso: "tributario_execucao_fiscal", ...JANELA_PADRAO_OUTBOUND };
   assert.deepEqual(validarNovaCampanha(base), {});
   assert.ok(validarNovaCampanha({ ...base, dias_semana: [0, 1] }).dias_semana, "0 (domingo do Date#getDay) não é aceito pelo Motor");
   assert.ok(validarNovaCampanha({ ...base, dias_semana: [] }).dias_semana);
@@ -269,7 +308,7 @@ test("v23 campanha: variáveis sugeridas seguem o template e batem com a quantid
   const m = montarMapeamento([vars[0], { tipo: "fixo", valor: "Dra. Fernanda" }, vars[2], vars[3], { tipo: "fixo", valor: "https://meet.exemplo.com/x" }]);
   assert.ok(m.ok);
   assert.deepEqual(m.mapeamento, ["primeiro_nome", "fixo:Dra. Fernanda", "extras.data", "extras.horario", "fixo:https://meet.exemplo.com/x"]);
-  const base = { nome: "Reuniões", template_nome: confirmacao.nome, template_idioma: "pt_BR", variaveis_mapeamento: m.mapeamento, limite_diario: 10, lote_por_minuto: 5, ...JANELA_PADRAO_OUTBOUND };
+  const base = { nome: "Reuniões", template_nome: confirmacao.nome, template_idioma: "pt_BR", variaveis_mapeamento: m.mapeamento, limite_diario: 10, lote_por_minuto: 5, tipo_caso: "civel", ...JANELA_PADRAO_OUTBOUND };
   assert.deepEqual(validarNovaCampanha(base, confirmacao), {});
   assert.ok(validarNovaCampanha({ ...base, variaveis_mapeamento: ["primeiro_nome"] }, confirmacao).variaveis_mapeamento);
   assert.ok(validarNovaCampanha({ ...base, template_nome: "" }, null).template_nome, "sem template do catálogo não cria");

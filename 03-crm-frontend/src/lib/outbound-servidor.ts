@@ -13,7 +13,7 @@
  * https://<ref-do-motor>.supabase.co/functions/v1/api-crm-bridge) e OUTBOUND_API_KEY (mob_<org>_<segredo>).
  */
 import { createClient } from "@supabase/supabase-js";
-import { normalizarTelefoneE164, podeUsarOutbound } from "@/lib/outbound-regras";
+import { ehTipoCasoOutbound, normalizarTelefoneE164, podeUsarOutbound, type TipoCasoOutbound } from "@/lib/outbound-regras";
 
 const PRAZO_MOTOR_MS = 30_000;
 // Lote de 1.000 leads com colunas extras (o navegador divide em até 3 MB; ver dividirEmLotes).
@@ -114,6 +114,43 @@ export function tokenDe(req: Request): string {
   return m[1];
 }
 
+/** Cliente do Supabase com o JWT do usuário (RLS de quem está logado; nunca a chave de servidor). */
+function clienteDoUsuario(token: string) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anon) throw new ErroRota(500, "erro_interno", "Supabase não configurado.");
+  return createClient(url, anon, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * v24: o tipo de caso da campanha fica no CRM (crm_outbound_campanhas), porque o Motor não aceita campo
+ * novo na campanha. Grava com o JWT do usuário (RLS: sócio/advogado; autoria pelo banco). Devolve false
+ * se não conseguiu (a campanha já existe no Motor: a rota avisa, não desfaz).
+ */
+export async function gravarTipoCasoCampanha(token: string, campanhaId: string, tipo: TipoCasoOutbound): Promise<boolean> {
+  if (!UUID.test(campanhaId)) return false;
+  const { error } = await clienteDoUsuario(token).from("crm_outbound_campanhas").insert({ motor_campanha_id: campanhaId, tipo_caso: tipo });
+  return !error;
+}
+
+/** v24: tipo de caso das campanhas (id do Motor → tipo). Sem a v24 ou com erro, mapa vazio (sem selo). */
+export async function tiposCasoDasCampanhas(token: string, ids: string[]): Promise<Map<string, string>> {
+  const validos = [...new Set(ids.filter((i) => UUID.test(i)))].slice(0, 500);
+  const mapa = new Map<string, string>();
+  if (!validos.length) return mapa;
+  const { data, error } = await clienteDoUsuario(token).from("crm_outbound_campanhas").select("motor_campanha_id,tipo_caso").in("motor_campanha_id", validos);
+  if (error) return mapa;
+  for (const l of (data ?? []) as { motor_campanha_id: string; tipo_caso: string }[]) {
+    if (ehTipoCasoOutbound(l.tipo_caso)) mapa.set(l.motor_campanha_id, l.tipo_caso);
+  }
+  return mapa;
+}
+
 /**
  * OAB/LGPD (v23): o envio individual respeita o "Não contatar" do CRM. Consulta com o JWT do usuário
  * (RLS): o sócio enxerga o escritório; o titular, a própria carteira e as fichas sem responsável da
@@ -123,13 +160,7 @@ export async function contatoBloqueadoNoCrm(token: string, telefone: string): Pr
   const tel = normalizarTelefoneE164(telefone);
   if (!tel.ok) return false;
   const antigo = tel.telefone.slice(0, 4) + tel.telefone.slice(5); // wa_id sem o nono dígito
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anon) throw new ErroRota(500, "erro_interno", "Supabase não configurado.");
-  const sb = createClient(url, anon, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  });
+  const sb = clienteDoUsuario(token);
   const { data, error } = await sb.from("fichas_clientes").select("id").in("telefone", [tel.telefone, antigo]).eq("nao_contatar", true).limit(1);
   if (error) {
     if (error.code === "42703") return false; // sem a v6 não existe "Não contatar"
