@@ -500,7 +500,77 @@ export function montarMapeamento(vars: VariavelTemplate[]): { ok: true; mapeamen
 
 export const IDIOMAS_TEMPLATE = ["pt_BR", "en_US", "es_ES"] as const;
 
-export interface NovaCampanha {
+// ------------------------------------------------------------------ janela de disparo
+// O Motor só envia (1º contato e follow-ups) dentro da janela da campanha, no fuso de Cuiabá:
+// `now() at time zone 'America/Cuiaba'`, dia por `extract(isodow)` e hora em [horario_inicio, horario_fim).
+// A janela só é definida na criação (o PATCH /campanhas do Motor não a aceita).
+export const FUSO_OUTBOUND = "America/Cuiaba";
+export const HORARIO_INICIO_PADRAO = "07:00";
+export const HORARIO_FIM_PADRAO = "22:00";
+/**
+ * `dias_semana` no padrão ISO 8601, o do Motor (CHECK `dias_semana <@ {1..7}`): 1 = segunda … 6 = sábado,
+ * 7 = domingo. NÃO é o `Date#getDay` (0 = domingo), usado na grade de disponibilidade dos advogados.
+ */
+export const DIAS_SEMANA_ISO = [1, 2, 3, 4, 5, 6, 7] as const;
+export const DIA_SEMANA_ISO_LABEL: Record<number, { curto: string; longo: string }> = {
+  1: { curto: "Seg", longo: "Segunda" },
+  2: { curto: "Ter", longo: "Terça" },
+  3: { curto: "Qua", longo: "Quarta" },
+  4: { curto: "Qui", longo: "Quinta" },
+  5: { curto: "Sex", longo: "Sexta" },
+  6: { curto: "Sáb", longo: "Sábado" },
+  7: { curto: "Dom", longo: "Domingo" },
+};
+export interface JanelaDisparo {
+  horario_inicio: string; // "HH:MM", horário de Cuiabá
+  horario_fim: string; // exclusivo: com "22:00", o último envio sai até 21:59
+  dias_semana: number[]; // ISO 1..7
+}
+/** Padrão do escritório: todos os dias, das 07:00 às 22:00 (Cuiabá). */
+export const JANELA_PADRAO_OUTBOUND: Readonly<JanelaDisparo> = Object.freeze({
+  horario_inicio: HORARIO_INICIO_PADRAO,
+  horario_fim: HORARIO_FIM_PADRAO,
+  dias_semana: [...DIAS_SEMANA_ISO],
+});
+
+const HORA_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/; // a mesma do Motor
+
+/**
+ * Fallback da rota POST /api/outbound/campanhas: o que não veio no corpo recebe a janela padrão do
+ * escritório (sem isso, o Motor usaria o padrão dele, segunda a sexta das 08:30 às 18:00).
+ */
+export function comJanelaPadrao<T extends Record<string, unknown>>(corpo: T): T & JanelaDisparo {
+  const vazio = (v: unknown) => v === undefined || v === null || v === "";
+  return {
+    ...corpo,
+    horario_inicio: vazio(corpo.horario_inicio) ? JANELA_PADRAO_OUTBOUND.horario_inicio : corpo.horario_inicio,
+    horario_fim: vazio(corpo.horario_fim) ? JANELA_PADRAO_OUTBOUND.horario_fim : corpo.horario_fim,
+    dias_semana: vazio(corpo.dias_semana) ? [...JANELA_PADRAO_OUTBOUND.dias_semana] : corpo.dias_semana,
+  } as T & JanelaDisparo;
+}
+
+/** "08:30:00" (time do Postgres) → "08:30". */
+const hhmm = (h: string | null | undefined) => (typeof h === "string" ? h.slice(0, 5) : "");
+
+/** [1,2,3,4,5,6,7] → "todos os dias"; [1..5] → "segunda a sexta"; outros → "Seg, Qua e Sáb". */
+export function descreverDias(dias: readonly number[] | null | undefined): string {
+  const d = [...new Set((dias ?? []).filter((x) => Number.isInteger(x) && x >= 1 && x <= 7))].sort((a, b) => a - b);
+  if (!d.length) return "nenhum dia";
+  if (d.length === 7) return "todos os dias";
+  const seguidos = d.every((x, i) => i === 0 || x === d[i - 1] + 1);
+  if (seguidos && d.length >= 3) return `${DIA_SEMANA_ISO_LABEL[d[0]].longo.toLowerCase()} a ${DIA_SEMANA_ISO_LABEL[d[d.length - 1]].longo.toLowerCase()}`;
+  const nomes = d.map((x) => DIA_SEMANA_ISO_LABEL[x].curto);
+  return nomes.length === 1 ? nomes[0] : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
+}
+
+/** Selo da campanha: "Todos os dias · 07:00–22:00". Vazio se o Motor não mandou a janela. */
+export function descreverJanela(c: Partial<JanelaDisparo> | null | undefined): string {
+  if (!c?.horario_inicio || !c.horario_fim || !Array.isArray(c.dias_semana)) return "";
+  const dias = descreverDias(c.dias_semana);
+  return `${dias.charAt(0).toUpperCase()}${dias.slice(1)} · ${hhmm(c.horario_inicio)}–${hhmm(c.horario_fim)}`;
+}
+
+export interface NovaCampanha extends JanelaDisparo {
   nome: string;
   template_nome: string;
   template_idioma: string;
@@ -525,6 +595,14 @@ export function validarNovaCampanha(c: NovaCampanha, template?: TemplateCatalogo
   if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(c.template_idioma.trim())) e.template_idioma = "Idioma inválido (ex.: pt_BR).";
   if (!Number.isInteger(c.limite_diario) || c.limite_diario < 1 || c.limite_diario > 100_000) e.limite_diario = "De 1 a 100.000 por dia.";
   if (!Number.isInteger(c.lote_por_minuto) || c.lote_por_minuto < 1 || c.lote_por_minuto > 120) e.lote_por_minuto = "De 1 a 120 por minuto.";
+  // Janela (refine do Motor: horario_inicio < horario_fim; dias ISO 1..7, de 1 a 7 dias).
+  if (!HORA_RE.test(c.horario_inicio ?? "")) e.horario_inicio = "Informe o horário de início (HH:MM).";
+  if (!HORA_RE.test(c.horario_fim ?? "")) e.horario_fim = "Informe o horário de término (HH:MM, até 23:59).";
+  else if (!e.horario_inicio && hhmm(c.horario_inicio) >= hhmm(c.horario_fim)) e.horario_fim = "O término precisa ser depois do início.";
+  const dias = Array.isArray(c.dias_semana) ? c.dias_semana : [];
+  if (!dias.length || dias.length > 7 || dias.some((d) => !Number.isInteger(d) || d < 1 || d > 7) || new Set(dias).size !== dias.length) {
+    e.dias_semana = "Escolha ao menos um dia da semana.";
+  }
   return e;
 }
 

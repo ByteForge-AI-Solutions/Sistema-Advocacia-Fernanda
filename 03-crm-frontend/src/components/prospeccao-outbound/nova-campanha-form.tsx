@@ -4,7 +4,12 @@ import { useState, type FormEvent } from "react";
 import { CircleAlert, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { criarCampanhaOutbound } from "@/lib/outbound";
 import {
+  DIAS_SEMANA_ISO,
+  DIA_SEMANA_ISO_LABEL,
+  FUSO_OUTBOUND,
+  JANELA_PADRAO_OUTBOUND,
   TIPO_VARIAVEL_LABEL,
+  descreverDias,
   montarMapeamento,
   rotuloVariavel,
   tituloTemplate,
@@ -21,7 +26,14 @@ import { CatalogoTemplates } from "./catalogo-templates";
 export const campoOutbound =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-navy-500 focus:ring-2 focus:ring-navy-500/20";
 
-const INICIAL = { nome: "", limite_diario: 250, lote_por_minuto: 15 };
+const INICIAL = {
+  nome: "",
+  limite_diario: 250,
+  lote_por_minuto: 15,
+  horario_inicio: JANELA_PADRAO_OUTBOUND.horario_inicio,
+  horario_fim: JANELA_PADRAO_OUTBOUND.horario_fim,
+  dias_semana: [...JANELA_PADRAO_OUTBOUND.dias_semana],
+};
 
 /**
  * Nova campanha no Motor Outbound (v23): o template vem do catálogo do Motor (os 9 aprovados na Meta),
@@ -66,6 +78,9 @@ export function NovaCampanhaForm({ catalogo, carregandoCatalogo, erroCatalogo, o
       variaveis_mapeamento: mapa.mapeamento,
       limite_diario: dados.limite_diario,
       lote_por_minuto: dados.lote_por_minuto,
+      horario_inicio: dados.horario_inicio.slice(0, 5),
+      horario_fim: dados.horario_fim.slice(0, 5),
+      dias_semana: [...dados.dias_semana].sort((a, b) => a - b),
     };
     const problemas = validarNovaCampanha(campanha, template);
     setErros(problemas);
@@ -81,6 +96,11 @@ export function NovaCampanhaForm({ catalogo, carregandoCatalogo, erroCatalogo, o
     } finally {
       setSalvando(false);
     }
+  };
+
+  const alternarDia = (dia: number) => {
+    setDados((d) => ({ ...d, dias_semana: d.dias_semana.includes(dia) ? d.dias_semana.filter((x) => x !== dia) : [...d.dias_semana, dia] }));
+    setErros((e) => ({ ...e, dias_semana: undefined }));
   };
 
   const msg = (k: keyof NovaCampanha) => erros[k] && <span className="mt-1 block text-xs font-normal text-red-700">{erros[k]}</span>;
@@ -164,6 +184,48 @@ export function NovaCampanhaForm({ catalogo, carregandoCatalogo, erroCatalogo, o
           </fieldset>
         )}
 
+        <fieldset className="rounded-lg bg-slate-50 px-3 py-3">
+          <legend className="sr-only">Janela de disparo</legend>
+          <p className="text-xs font-medium text-slate-600" aria-hidden>
+            Janela de disparo <span className="font-normal text-slate-500">· horário de Cuiabá ({FUSO_OUTBOUND})</span>
+          </p>
+          <div className="mt-2 grid gap-4 sm:grid-cols-2">
+            <label className="block text-xs font-medium text-slate-600">
+              Início
+              <input type="time" step={60} value={dados.horario_inicio} aria-invalid={!!erros.horario_inicio}
+                onChange={(e) => setDados((d) => ({ ...d, horario_inicio: e.target.value }))} className={`${campoOutbound} mt-1`} />
+              {msg("horario_inicio")}
+            </label>
+            <label className="block text-xs font-medium text-slate-600">
+              Término
+              <input type="time" step={60} value={dados.horario_fim} aria-invalid={!!erros.horario_fim}
+                onChange={(e) => setDados((d) => ({ ...d, horario_fim: e.target.value }))} className={`${campoOutbound} mt-1`} />
+              {msg("horario_fim")}
+            </label>
+          </div>
+          <div className="mt-3" role="group" aria-label="Dias da semana">
+            <p className="text-xs font-medium text-slate-600" aria-hidden>Dias da semana</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {DIAS_SEMANA_ISO.map((dia) => {
+                const marcado = dados.dias_semana.includes(dia);
+                return (
+                  <label key={dia} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium ring-1 ring-inset has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-navy-500 ${
+                    marcado ? "bg-navy-900 text-white ring-navy-900" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-100"}`}>
+                    <input type="checkbox" className="sr-only" checked={marcado} onChange={() => alternarDia(dia)} />
+                    <span title={DIA_SEMANA_ISO_LABEL[dia].longo}>{DIA_SEMANA_ISO_LABEL[dia].curto}</span>
+                  </label>
+                );
+              })}
+            </div>
+            {msg("dias_semana")}
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Envios {descreverDias(dados.dias_semana)}, das {dados.horario_inicio || "--:--"} às {dados.horario_fim || "--:--"} no horário
+            de Cuiabá ({FUSO_OUTBOUND}); o último envio sai antes do horário de término. A janela vale também para os follow-ups
+            automáticos e só pode ser escolhida agora: depois de criada a campanha, o Motor não deixa alterá-la.
+          </p>
+        </fieldset>
+
         <details className="rounded-lg bg-slate-50 px-3 py-2">
           <summary className="cursor-pointer text-xs font-medium text-slate-600">Cadência de envio</summary>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -181,8 +243,8 @@ export function NovaCampanhaForm({ catalogo, carregandoCatalogo, erroCatalogo, o
             </label>
           </div>
           <p className="mt-2 text-xs text-slate-500">
-            Envios só de segunda a sexta, das 8h30 às 18h (horário de Cuiabá), como o Motor define por padrão. Com o template de
-            primeiro contato, o Motor envia sozinho os follow-ups de 24h, 48h, 72h e o encerramento a quem não responder.
+            Com o template de primeiro contato, o Motor envia sozinho os follow-ups de 24h, 48h, 72h e o encerramento a quem não
+            responder, sempre dentro da janela de disparo acima.
           </p>
         </details>
 

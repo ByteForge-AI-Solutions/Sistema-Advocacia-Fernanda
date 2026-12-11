@@ -1,10 +1,12 @@
 "use client";
 
-import { CircleCheck, LoaderCircle, Pause, Play } from "lucide-react";
+import { CircleCheck, Clock, LoaderCircle, Pause, Play } from "lucide-react";
 import {
   ACAO_LABEL,
+  FUSO_OUTBOUND,
   STATUS_CAMPANHA_INFO,
   acoesPermitidas,
+  descreverJanela,
   fmtNum,
   formatarTaxa,
   taxaResposta,
@@ -52,11 +54,18 @@ export function TabelaCampanhas({ campanhas, emAndamento, onAcao }: {
         {campanhas.map((c) => {
           const st = STATUS_CAMPANHA_INFO[c.status] ?? STATUS_CAMPANHA_INFO.rascunho;
           const ocupado = emAndamento === c.id;
+          const janela = descreverJanela(c);
           return (
             <tr key={c.id}>
               <td className="cartao-titulo px-3 py-2.5">
                 <span className="block font-medium text-slate-900">{c.nome}</span>
                 <span className="block font-mono text-[11px] text-slate-500">{c.template_nome} · {c.template_idioma}</span>
+                {janela && (
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"
+                    title={`Janela de disparo no horário de Cuiabá (${FUSO_OUTBOUND})`}>
+                    <Clock className="size-3" aria-hidden /> {janela} <span className="text-slate-500">(Cuiabá)</span>
+                  </span>
+                )}
               </td>
               <td data-label="Status" className="px-3 py-2.5">
                 <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${st.classe}`}>{st.label}</span>

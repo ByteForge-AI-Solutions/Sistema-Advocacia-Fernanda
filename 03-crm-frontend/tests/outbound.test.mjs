@@ -6,10 +6,14 @@ import { deflateRawSync } from "node:zlib";
 import {
   acoesPermitidas,
   chaveExtra,
+  comJanelaPadrao,
   decodificarTexto,
+  descreverDias,
+  descreverJanela,
   detectarColunas,
   dividirEmLotes,
   formatarTaxa,
+  JANELA_PADRAO_OUTBOUND,
   lerCsv,
   mensagemErro,
   montarMapeamento,
@@ -119,10 +123,30 @@ test("variáveis do template → variaveis_mapeamento do Motor", () => {
 });
 
 test("campanha: mesmas regras do novaCampanhaSchema do Motor", () => {
-  const base = { nome: "Teste", template_nome: "prospeccao_v1", template_idioma: "pt_BR", variaveis_mapeamento: [], limite_diario: 250, lote_por_minuto: 15 };
+  const base = { nome: "Teste", template_nome: "prospeccao_v1", template_idioma: "pt_BR", variaveis_mapeamento: [], limite_diario: 250, lote_por_minuto: 15, ...JANELA_PADRAO_OUTBOUND };
   assert.deepEqual(validarNovaCampanha(base), {});
   const e = validarNovaCampanha({ ...base, nome: "", template_nome: "Prospecção V1", template_idioma: "pt-br", limite_diario: 0, lote_por_minuto: 121 });
   assert.deepEqual(Object.keys(e).sort(), ["limite_diario", "lote_por_minuto", "nome", "template_idioma", "template_nome"]);
+});
+
+test("janela de disparo: 07:00–22:00 (America/Cuiaba), 7 dias no padrão ISO do Motor (1 = segunda, 7 = domingo)", () => {
+  assert.deepEqual({ ...JANELA_PADRAO_OUTBOUND }, { horario_inicio: "07:00", horario_fim: "22:00", dias_semana: [1, 2, 3, 4, 5, 6, 7] });
+  // Fallback da rota: o que faltar recebe o padrão do escritório; o que veio fica.
+  assert.deepEqual(comJanelaPadrao({ nome: "X" }), { nome: "X", horario_inicio: "07:00", horario_fim: "22:00", dias_semana: [1, 2, 3, 4, 5, 6, 7] });
+  assert.deepEqual(comJanelaPadrao({ horario_inicio: "09:00", dias_semana: [6, 7] }), { horario_inicio: "09:00", horario_fim: "22:00", dias_semana: [6, 7] });
+  const base = { nome: "T", template_nome: "prospeccao_v1", template_idioma: "pt_BR", variaveis_mapeamento: [], limite_diario: 250, lote_por_minuto: 15, ...JANELA_PADRAO_OUTBOUND };
+  assert.deepEqual(validarNovaCampanha(base), {});
+  assert.ok(validarNovaCampanha({ ...base, dias_semana: [0, 1] }).dias_semana, "0 (domingo do Date#getDay) não é aceito pelo Motor");
+  assert.ok(validarNovaCampanha({ ...base, dias_semana: [] }).dias_semana);
+  assert.ok(validarNovaCampanha({ ...base, dias_semana: [1, 1] }).dias_semana);
+  assert.ok(validarNovaCampanha({ ...base, horario_inicio: "22:00", horario_fim: "07:00" }).horario_fim, "início antes do término");
+  assert.ok(validarNovaCampanha({ ...base, horario_fim: "24:00" }).horario_fim);
+  assert.equal(descreverDias([7, 6, 5, 4, 3, 2, 1]), "todos os dias");
+  assert.equal(descreverDias([1, 2, 3, 4, 5]), "segunda a sexta");
+  assert.equal(descreverDias([1, 3, 6]), "Seg, Qua e Sáb");
+  assert.equal(descreverJanela({ horario_inicio: "07:00:00", horario_fim: "22:00:00", dias_semana: [1, 2, 3, 4, 5, 6, 7] }), "Todos os dias · 07:00–22:00");
+  assert.equal(descreverJanela({ horario_inicio: "08:30:00", horario_fim: "18:00:00", dias_semana: [1, 2, 3, 4, 5] }), "Segunda a sexta · 08:30–18:00");
+  assert.equal(descreverJanela({}), "");
 });
 
 test("acesso, status e mensagens de erro", () => {
@@ -245,7 +269,7 @@ test("v23 campanha: variáveis sugeridas seguem o template e batem com a quantid
   const m = montarMapeamento([vars[0], { tipo: "fixo", valor: "Dra. Fernanda" }, vars[2], vars[3], { tipo: "fixo", valor: "https://meet.exemplo.com/x" }]);
   assert.ok(m.ok);
   assert.deepEqual(m.mapeamento, ["primeiro_nome", "fixo:Dra. Fernanda", "extras.data", "extras.horario", "fixo:https://meet.exemplo.com/x"]);
-  const base = { nome: "Reuniões", template_nome: confirmacao.nome, template_idioma: "pt_BR", variaveis_mapeamento: m.mapeamento, limite_diario: 10, lote_por_minuto: 5 };
+  const base = { nome: "Reuniões", template_nome: confirmacao.nome, template_idioma: "pt_BR", variaveis_mapeamento: m.mapeamento, limite_diario: 10, lote_por_minuto: 5, ...JANELA_PADRAO_OUTBOUND };
   assert.deepEqual(validarNovaCampanha(base, confirmacao), {});
   assert.ok(validarNovaCampanha({ ...base, variaveis_mapeamento: ["primeiro_nome"] }, confirmacao).variaveis_mapeamento);
   assert.ok(validarNovaCampanha({ ...base, template_nome: "" }, null).template_nome, "sem template do catálogo não cria");
