@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Ban, CircleAlert, HandCoins, LoaderCircle, Plus, Trash, Undo2 } from "lucide-react";
 import type { Advogado } from "@/lib/advogados";
-import { chaveDia } from "@/lib/datas";
+import { FUSO_BRASILIA, chaveDiaBrasilia, diaBrasilia } from "@/lib/datas";
 import {
   STATUS_CONTRATO_INFO,
   STATUS_PARCELA_INFO,
@@ -32,7 +32,7 @@ import { RegistrarPagamentoModal } from "@/components/clientes/registrar-pagamen
 const campo =
   "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-navy-500 focus:ring-3 focus:ring-navy-500/15";
 const rotulo = "block text-xs font-medium text-slate-600";
-const fmtData = (iso: string) => new Intl.DateTimeFormat("pt-BR").format(new Date(`${iso.slice(0, 10)}T12:00:00`));
+const fmtData = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA }).format(new Date(`${iso.slice(0, 10)}T12:00:00`));
 
 /** Contratos de honorários da ficha, parcelas e entradas. Pagamento confirmado move o funil. */
 export function AbaHonorarios({
@@ -52,7 +52,7 @@ export function AbaHonorarios({
   const [novo, setNovo] = useState(false);
   const [pagar, setPagar] = useState<{ parcela: Parcela; contrato: ContratoFinanceiro } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [hoje] = useState(() => new Date());
+  const [hoje] = useState(() => diaBrasilia());
 
   useEffect(() => {
     let atual = true;
@@ -243,7 +243,7 @@ function NovoContratoForm({
   const [valor, setValor] = useState("");
   const [forma, setForma] = useState<FormaPagamento>("a_vista");
   const [qtd, setQtd] = useState("6");
-  const [primeiro, setPrimeiro] = useState(() => somarMesesData(chaveDia(new Date()), 0));
+  const [primeiro, setPrimeiro] = useState(() => somarMesesData(chaveDiaBrasilia(new Date()), 0));
   const [percentual, setPercentual] = useState("");
   const [observacoes, setObservacoes] = useState("");
   const [erros, setErros] = useState<string[]>([]);

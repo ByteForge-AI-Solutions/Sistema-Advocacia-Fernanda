@@ -8,9 +8,10 @@ import { formatarTelefoneBr, salvarEtiquetas, type Atendimento } from "@/lib/ate
 import { AVISO_DOCUMENTO, contemDocumentoPessoal } from "@/lib/leads";
 import { carregarHistoricoFicha, type HistoricoFicha } from "@/lib/ficha-detalhe";
 import { OrigemMarketingBloco } from "@/components/marketing/origem-marketing-bloco";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
-const fmtData = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
-const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtData = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", year: "numeric" });
+const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** "2026-11-20" (date do Postgres) → Date local, sem deslocamento de fuso. */
 const dataLocal = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`);

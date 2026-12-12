@@ -13,7 +13,8 @@ const ATUALIZAR = ["id", "acao", "limite_diario", "lote_por_minuto"] as const;
 
 /**
  * Cria campanha (POST /campanhas). Nasce em rascunho; o disparo começa com PATCH acao=iniciar.
- * Sem janela no corpo, vai a do escritório: 07:00–22:00 (America/Cuiaba), dias ISO [1..7] (1 = segunda, 7 = domingo).
+ * Sem janela no corpo, vai a do escritório: 07:00–22:00 (horário de Brasília, America/Sao_Paulo; 22:00 exclusivo),
+ * dias ISO [1..7] (1 = segunda, 7 = domingo).
  * v24: exige a área / tipo de caso, gravado no CRM depois que o Motor cria a campanha.
  */
 export async function POST(req: Request) {

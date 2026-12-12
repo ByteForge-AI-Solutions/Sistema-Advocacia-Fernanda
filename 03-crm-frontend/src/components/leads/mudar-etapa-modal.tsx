@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CircleAlert, LoaderCircle, Workflow, X } from "lucide-react";
-import { deInputLocal, paraInputLocal } from "@/lib/datas";
+import { deInputBrasilia, noDiaBrasilia, paraInputBrasilia } from "@/lib/datas";
 import { ETAPAS, ETAPA_INFO, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, etapaAtiva, type EtapaFunil, type MotivoPerda } from "@/lib/funil";
 import { contemDocumentoPessoal } from "@/lib/leads";
 import { mudarEtapa, type LeadAdvogado } from "@/lib/leads-advogados";
@@ -10,11 +10,9 @@ import { mudarEtapa, type LeadAdvogado } from "@/lib/leads-advogados";
 const campo =
   "mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-navy-500 focus:ring-3 focus:ring-navy-500/15";
 
+/** Amanhã às 9h de Brasília. */
 function amanhaNove(): Date {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  d.setHours(9, 0, 0, 0);
-  return d;
+  return noDiaBrasilia(new Date(), 1, 9);
 }
 
 /**
@@ -25,7 +23,7 @@ export function MudarEtapaModal({ lead, onFechar, onSalvo }: { lead: LeadAdvogad
   const ref = useRef<HTMLDialogElement>(null);
   const [etapa, setEtapa] = useState<EtapaFunil>(lead.etapa);
   const [acao, setAcao] = useState("");
-  const [quando, setQuando] = useState(paraInputLocal(amanhaNove()));
+  const [quando, setQuando] = useState(paraInputBrasilia(amanhaNove()));
   const [motivo, setMotivo] = useState<MotivoPerda | "">("");
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -42,7 +40,7 @@ export function MudarEtapaModal({ lead, onFechar, onSalvo }: { lead: LeadAdvogad
     e.preventDefault();
     setErro(null);
     const texto = acao.replace(/\s+/g, " ").trim();
-    const data = deInputLocal(quando);
+    const data = deInputBrasilia(quando);
     if (ativa && (!texto || !data)) return setErro("Lead ativo precisa de próxima ação e data (regra de ouro).");
     if (texto.length > 280) return setErro("Próxima ação: até 280 caracteres.");
     if (contemDocumentoPessoal(texto)) return setErro("Não registre CPF/CNPJ na próxima ação (LGPD).");

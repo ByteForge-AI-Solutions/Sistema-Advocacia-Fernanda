@@ -5,8 +5,9 @@ import { Bot, CircleAlert, LoaderCircle, MessagesSquare } from "lucide-react";
 import { ConversaMensagens } from "@/components/prospeccao-outbound/conversa-mensagens";
 import { carregarConversaOutbound, type ConversaOutbound } from "@/lib/outbound-conversa";
 import { ORIGEM_AVISO_LABEL } from "@/lib/outbound-regras";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
-const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /**
  * Bloco "4. Conversa da prospecção" da Jornada (v23): resumo da qualificação feito pela Cláudia (IA) e a

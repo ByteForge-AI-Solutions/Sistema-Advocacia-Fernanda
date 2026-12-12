@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { CircleAlert, LoaderCircle, Plus, X } from "lucide-react";
 import { campoKanban } from "@/components/kanban/kanban-detalhe-modal";
 import { AREAS_JURIDICAS, type MembroEquipe } from "@/lib/advogados";
-import { deInputLocal } from "@/lib/datas";
+import { deInputBrasilia } from "@/lib/datas";
 import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, type MotivoPerda } from "@/lib/funil";
 import { COLUNAS_JURIDICAS, PRIORIDADE_INFO, validarTarefa, type NovaTarefa, type PrioridadeKanban } from "@/lib/kanban-regras";
 import { criarTarefa } from "@/lib/kanban";
@@ -64,7 +64,7 @@ export function NovaTarefaModal({ equipe, fichas, euId, onFechar, onCriada }: {
     e.preventDefault();
     const problema = validarTarefa(t);
     if (problema) return setErro(problema);
-    const prazo = prazoLocal ? deInputLocal(prazoLocal) : null;
+    const prazo = prazoLocal ? deInputBrasilia(prazoLocal) : null;
     setErro(null);
     setSalvando(true);
     try {

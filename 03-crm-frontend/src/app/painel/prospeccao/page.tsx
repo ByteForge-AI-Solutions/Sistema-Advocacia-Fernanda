@@ -5,7 +5,7 @@ import { CircleAlert, FileDown, Landmark, LoaderCircle, Play, RefreshCw, Search,
 import { useAuth } from "@/components/auth-provider";
 import { AvisosExecucao, ResultadoExecucaoPainel } from "@/components/prospeccao/resultado-execucao";
 import { Toast } from "@/components/toast";
-import { chaveDia } from "@/lib/datas";
+import { chaveDia, chaveDiaBrasilia, diaBrasilia } from "@/lib/datas";
 import { formatarMoeda } from "@/lib/financeiro";
 import {
   FILTROS_PADRAO,
@@ -45,7 +45,7 @@ function alternar<T>(lista: T[], item: T): T[] {
 /** Mesmas regras da Edge Function (validarPedido): confere antes de gastar uma das 6 chamadas/min. */
 function conferirPeriodo(de: string, ate: string): string | null {
   if (de > ate) return "A data inicial é depois da final.";
-  const amanha = chaveDia(new Date(Date.now() + 86_400_000));
+  const amanha = chaveDiaBrasilia(new Date(Date.now() + 86_400_000));
   if (ate > amanha) return "O período não pode estar no futuro.";
   const dias = (Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) / 86_400_000;
   if (dias > 31) return "O DataJud aceita no máximo 31 dias por busca. Divida o período.";
@@ -149,7 +149,7 @@ export default function ProspeccaoPage() {
         return;
       }
       // Sem datas: últimos 7 dias.
-      const hoje = new Date();
+      const hoje = diaBrasilia(); // hoje em Brasília
       if (!ate) ate = chaveDia(hoje);
       if (!de) de = chaveDia(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 7));
       const problema = conferirPeriodo(de, ate);
@@ -192,7 +192,7 @@ export default function ProspeccaoPage() {
         return;
       }
       await registrarExportacao(filtros, todas.length);
-      baixarArquivo(gerarCsv(todas), `prospeccao-execucoes-${chaveDia(new Date())}.csv`);
+      baixarArquivo(gerarCsv(todas), `prospeccao-execucoes-${chaveDiaBrasilia(new Date())}.csv`);
       setAviso(cortado ? `Exportadas as ${MAX_EXPORTACAO} primeiras linhas (maior valor primeiro). Refine os filtros para o restante.` : `${todas.length} linha(s) exportada(s).`);
     } catch (e) {
       setErroExportacao(e instanceof Error ? e.message : "Falha ao exportar.");

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CircleAlert, Copy, ExternalLink, LoaderCircle, MessageCircleReply, X } from "lucide-react";
 import type { Advogado } from "@/lib/advogados";
-import { deInputLocal, paraInputLocal } from "@/lib/datas";
+import { deInputBrasilia, paraInputBrasilia } from "@/lib/datas";
 import { lerDadosEscritorio } from "@/lib/documentos";
 import type { Ficha } from "@/lib/fichas";
 import {
@@ -66,7 +66,7 @@ export function RegistrarToqueModal({
     [ficha.funil, ficha.lead.temperatura, estado, novaEtapa, contato],
   );
   const [proxima, setProxima] = useState(() => (sugestao ? textoProximaAcao(sugestao.etapa, sugestao.passo) : ""));
-  const [proximaEm, setProximaEm] = useState(() => (sugestao ? paraInputLocal(sugestao.devidoEm) : ""));
+  const [proximaEm, setProximaEm] = useState(() => (sugestao ? paraInputBrasilia(sugestao.devidoEm) : ""));
   const [erros, setErros] = useState<string[]>([]);
   const [salvando, setSalvando] = useState(false);
   const [copiado, setCopiado] = useState(false);
@@ -82,7 +82,7 @@ export function RegistrarToqueModal({
     setAvancar(v);
     const s = proximoAposToque({ funil: ficha.funil, temperatura: ficha.lead.temperatura }, estado, v && passo.avancaPara ? passo.avancaPara : null, contato);
     setProxima(s ? textoProximaAcao(s.etapa, s.passo) : "");
-    setProximaEm(s ? paraInputLocal(s.devidoEm) : "");
+    setProximaEm(s ? paraInputBrasilia(s.devidoEm) : "");
   }
 
   const telefone = contato?.telefone ?? ficha.telefone;
@@ -103,7 +103,7 @@ export function RegistrarToqueModal({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const quando = deInputLocal(proximaEm);
+    const quando = deInputBrasilia(proximaEm);
     const problemas: string[] = [];
     if (exigeProxima && (!proxima.trim() || !quando)) problemas.push("Defina a próxima ação e a data: lead ativo não fica sem próximo passo.");
     if ([nota, proxima].some((t) => contemDocumentoPessoal(t))) problemas.push(AVISO_DOCUMENTO);

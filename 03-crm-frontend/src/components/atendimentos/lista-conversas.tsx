@@ -11,6 +11,7 @@ import {
   rotuloStatusConversa,
   type Atendimento,
 } from "@/lib/atendimentos";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
 export type FiltroConversa = "todas" | "minhas" | "nao_atribuidas" | "bot" | "encerradas";
 
@@ -37,8 +38,8 @@ function passaFiltro(a: Atendimento, filtro: FiltroConversa, meuId: string) {
   }
 }
 
-const fmtHoje = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
-const fmtData = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" });
+const fmtHoje = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, hour: "2-digit", minute: "2-digit" });
+const fmtData = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit" });
 
 function quando(iso: string | null) {
   if (!iso) return "";

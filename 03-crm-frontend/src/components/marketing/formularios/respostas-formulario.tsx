@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { LoaderCircle, X } from "lucide-react";
 import { listarRespostas, type Resposta } from "@/lib/formularios";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
-const fmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmt = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** Respostas individuais (nome, telefone, respostas): só sócio. O RLS também nega aos demais. */
 export function RespostasFormulario({ formularioId, titulo, onFechar }: { formularioId: string; titulo: string; onFechar: () => void }) {

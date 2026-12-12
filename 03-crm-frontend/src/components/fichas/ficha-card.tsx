@@ -38,10 +38,12 @@ import {
   StatusBadge,
   VinculoBadge,
 } from "@/components/fichas/badges";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
 const LIMITE_RESUMO = 240;
 
 const formatoData = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: FUSO_BRASILIA,
   day: "2-digit",
   month: "2-digit",
   year: "numeric",

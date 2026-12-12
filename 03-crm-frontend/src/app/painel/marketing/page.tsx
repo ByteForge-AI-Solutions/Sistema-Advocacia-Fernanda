@@ -11,11 +11,12 @@ import { formatarMoeda } from "@/lib/financeiro";
 import { PRESETS, intervaloDoPreset, type PresetPeriodo } from "@/lib/indicadores";
 import { carregarPainelMarketing, type LinhaCanal, type PainelMarketing } from "@/lib/marketing";
 import { CANAIS, CANAL_INFO, PLATAFORMA_LABEL, STATUS_ENVIO, STATUS_ENVIO_INFO, podeVerMarketing, taxa } from "@/lib/marketing-regras";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
 const fmtNum = new Intl.NumberFormat("pt-BR");
 const fmtPct = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
 const pct = (v: number | null) => (v === null ? "—" : fmtPct.format(v));
-const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 type Aba = "desempenho" | "formularios" | "disparos" | "integracoes";
 const ABAS: { valor: Aba; label: string }[] = [

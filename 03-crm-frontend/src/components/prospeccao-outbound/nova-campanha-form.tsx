@@ -209,7 +209,7 @@ export function NovaCampanhaForm({ catalogo, carregandoCatalogo, erroCatalogo, o
         <fieldset className="rounded-lg bg-slate-50 px-3 py-3">
           <legend className="sr-only">Janela de disparo</legend>
           <p className="text-xs font-medium text-slate-600" aria-hidden>
-            Janela de disparo <span className="font-normal text-slate-500">· horário de Cuiabá ({FUSO_OUTBOUND})</span>
+            Janela de disparo <span className="font-normal text-slate-500">· horário de Brasília ({FUSO_OUTBOUND})</span>
           </p>
           <div className="mt-2 grid gap-4 sm:grid-cols-2">
             <label className="block text-xs font-medium text-slate-600">
@@ -243,7 +243,7 @@ export function NovaCampanhaForm({ catalogo, carregandoCatalogo, erroCatalogo, o
           </div>
           <p className="mt-2 text-xs text-slate-500">
             Envios {descreverDias(dados.dias_semana)}, das {dados.horario_inicio || "--:--"} às {dados.horario_fim || "--:--"} no horário
-            de Cuiabá ({FUSO_OUTBOUND}); o último envio sai antes do horário de término. A janela vale também para os follow-ups
+            de Brasília ({FUSO_OUTBOUND}); o término é exclusivo: o último envio sai antes dele. A janela vale também para os follow-ups
             automáticos e só pode ser escolhida agora: depois de criada a campanha, o Motor não deixa alterá-la.
           </p>
         </fieldset>

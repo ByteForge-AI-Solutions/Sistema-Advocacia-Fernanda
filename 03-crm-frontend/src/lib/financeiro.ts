@@ -1,6 +1,6 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
-import { chaveDia } from "@/lib/datas";
+import { chaveDia, FUSO_BRASILIA, chaveDiaBrasilia } from "@/lib/datas";
 
 /**
  * Honorários (migração 20261119_v7_financeiro_documentos.sql): contratos por ficha, parcelas
@@ -121,7 +121,7 @@ export const STATUS_PARCELA_INFO: Record<StatusParcela, { label: string; badge: 
 
 export function statusParcela(p: Pick<Parcela, "pago_em" | "vencimento">, hoje = new Date()): StatusParcela {
   if (p.pago_em) return "paga";
-  return p.vencimento.slice(0, 10) < chaveDia(hoje) ? "atrasada" : "pendente";
+  return p.vencimento.slice(0, 10) < chaveDiaBrasilia(hoje) ? "atrasada" : "pendente";
 }
 
 export type StatusContrato = "quitado" | "em_dia" | "atrasado" | "cancelado" | "sem_parcelas";
@@ -173,7 +173,7 @@ export function resumoContrato(c: Pick<ContratoFinanceiro, "cancelado" | "parcel
 /** Texto da forma de pagamento para o contrato de honorários. */
 export function textoFormaPagamento(c: Pick<ContratoFinanceiro, "forma_pagamento" | "parcelas">): string {
   const ps = [...c.parcelas].sort((a, b) => a.numero - b.numero);
-  const data = (iso: string) => new Intl.DateTimeFormat("pt-BR").format(new Date(`${iso.slice(0, 10)}T12:00:00`));
+  const data = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA }).format(new Date(`${iso.slice(0, 10)}T12:00:00`));
   if (ps.length === 0) return "";
   if (c.forma_pagamento === "a_vista" || ps.length === 1) return `à vista, com vencimento em ${data(ps[0].vencimento)}`;
   const iguais = ps.every((p) => Math.abs(p.valor - ps[0].valor) < 0.02);

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CircleAlert, HandCoins, LoaderCircle, X } from "lucide-react";
-import { chaveDia } from "@/lib/datas";
+import { chaveDiaBrasilia } from "@/lib/datas";
 import {
   MEIOS,
   MEIO_LABEL,
@@ -36,7 +36,7 @@ export function RegistrarPagamentoModal({
   onSalvo: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [pagoEm, setPagoEm] = useState(() => chaveDia(new Date()));
+  const [pagoEm, setPagoEm] = useState(() => chaveDiaBrasilia(new Date()));
   const [valor, setValor] = useState(() => moedaSemSimbolo(parcela.valor));
   const [meio, setMeio] = useState<MeioPagamento>("pix");
   const [comprovante, setComprovante] = useState("");
@@ -66,7 +66,7 @@ export function RegistrarPagamentoModal({
     e.preventDefault();
     const v = lerMoeda(valor);
     if (!pagoEm) return setErro("Informe a data do pagamento.");
-    if (pagoEm > chaveDia(new Date())) return setErro("A data do pagamento não pode ser futura.");
+    if (pagoEm > chaveDiaBrasilia(new Date())) return setErro("A data do pagamento não pode ser futura.");
     if (!v) return setErro("Informe o valor recebido.");
     setErro(null);
     setSalvando(true);
@@ -110,7 +110,7 @@ export function RegistrarPagamentoModal({
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="pag-data" className={rotulo}>Data do pagamento</label>
-              <input id="pag-data" type="date" value={pagoEm} max={chaveDia(new Date())} onChange={(e) => setPagoEm(e.target.value)} className={campo} />
+              <input id="pag-data" type="date" value={pagoEm} max={chaveDiaBrasilia(new Date())} onChange={(e) => setPagoEm(e.target.value)} className={campo} />
             </div>
             <div>
               <label htmlFor="pag-valor" className={rotulo}>Valor recebido (R$)</label>

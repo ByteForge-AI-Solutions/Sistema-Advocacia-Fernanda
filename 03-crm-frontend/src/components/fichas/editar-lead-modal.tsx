@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Calculator, CircleAlert, Flame, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { STATUS_ATENDIMENTO, STATUS_LABEL, type Ficha, type StatusAtendimento } from "@/lib/fichas";
-import { deInputLocal, paraInputLocal, proximaHoraCheia } from "@/lib/datas";
+import { deInputBrasilia, paraInputBrasilia, proximaHoraCheia } from "@/lib/datas";
 import {
   CADENCIAS,
   ETAPAS,
@@ -79,7 +79,7 @@ export function EditarLeadModal({
     motivo_perda_detalhe: ficha.funil.motivo_perda_detalhe ?? "",
     nao_contatar: ficha.funil.nao_contatar,
     proxima_acao: ficha.lead.proxima_acao ?? "",
-    proxima_acao_em: ficha.lead.proxima_acao_em ? paraInputLocal(ficha.lead.proxima_acao_em) : "",
+    proxima_acao_em: ficha.lead.proxima_acao_em ? paraInputBrasilia(ficha.lead.proxima_acao_em) : "",
     faixa_divida: ficha.lead.faixa_divida ?? "",
     bloqueio_penhora: ficha.lead.bloqueio_penhora,
     dor_principal: ficha.lead.dor_principal ?? "",
@@ -126,7 +126,7 @@ export function EditarLeadModal({
         ...f,
         etapa: e,
         proxima_acao: textoProximaAcao(e, primeiro),
-        proxima_acao_em: paraInputLocal(dataDoPasso(new Date(), primeiro.dia, temperatura === "urgente")),
+        proxima_acao_em: paraInputBrasilia(dataDoPasso(new Date(), primeiro.dia, temperatura === "urgente")),
       };
     });
   }
@@ -143,7 +143,7 @@ export function EditarLeadModal({
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const problemas: string[] = [];
-    const quando = deInputLocal(form.proxima_acao_em);
+    const quando = deInputBrasilia(form.proxima_acao_em);
     const texto = form.proxima_acao.trim();
     if (ativo && !texto) problemas.push("Descreva a próxima ação: lead ativo sem próximo passo é lead perdido.");
     if (ativo && !quando) problemas.push("Informe a data e a hora da próxima ação.");
@@ -312,7 +312,7 @@ export function EditarLeadModal({
                 {!form.proxima_acao_em && (
                   <button
                     type="button"
-                    onClick={() => definir("proxima_acao_em", paraInputLocal(proximaHoraCheia()))}
+                    onClick={() => definir("proxima_acao_em", paraInputBrasilia(proximaHoraCheia()))}
                     className="mt-1.5 text-xs font-medium text-navy-700 hover:text-navy-900"
                   >
                     Usar a próxima hora cheia

@@ -22,6 +22,7 @@ import {
   type PrazoNaTela,
   type Urgencia,
 } from "@/lib/prazos";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
 type Visao = "abertos" | "cumpridos" | "todos";
 /** Agrupamento das categorias (migração v5) no filtro da tela. */
@@ -33,7 +34,7 @@ const GRUPOS: { valor: Grupo; label: string; categorias: CategoriaPrazo[] }[] = 
   { valor: "certidoes", label: "Certidões", categorias: ["certidao"] },
   { valor: "outros", label: "Outros", categorias: ["outro"] },
 ];
-const fmtData = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+const fmtData = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
 const ORDEM: Urgencia[] = ["vencido", "hoje", "urgente", "proximo", "futuro", "cumprido"];
 
 function textoRestante(p: PrazoNaTela) {

@@ -8,8 +8,9 @@ import type { ContatoLead, EstadoCadencia, Tarefa, TipoTarefa } from "@/lib/funi
 import { TEMPERATURA_INFO } from "@/lib/leads";
 import { EditarLeadModal } from "@/components/fichas/editar-lead-modal";
 import { RegistrarToqueModal } from "@/components/fichas/registrar-toque-modal";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
-const fmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmt = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const LIMITE = 8;
 
 const ICONE: Record<TipoTarefa, typeof ListTodo> = {

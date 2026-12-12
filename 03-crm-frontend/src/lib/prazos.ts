@@ -1,7 +1,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
 import { buscarEquipeVisivel, type Advogado, type MembroEquipe } from "@/lib/advogados";
-import { chaveDia } from "@/lib/datas";
+import { chaveDia, diaBrasilia } from "@/lib/datas";
 
 /** Tabela processos_prazos (migração 20261118_v3_crm_modulos.sql). */
 export type TipoContagem = "uteis" | "corridos";
@@ -419,7 +419,7 @@ export type Urgencia = "vencido" | "hoje" | "urgente" | "proximo" | "futuro" | "
 
 export function diasRestantes(dataFatal: string, hoje = new Date()): number {
   const alvo = dataLocal(dataFatal);
-  const base = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate(), 12);
+  const base = diaBrasilia(hoje); // "hoje" do escritório (Brasília), ao meio-dia
   return Math.round((alvo.getTime() - base.getTime()) / 86_400_000);
 }
 

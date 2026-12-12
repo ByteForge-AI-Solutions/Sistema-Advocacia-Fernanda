@@ -12,8 +12,9 @@ import {
   PRIORIDADE_DIAGNOSTICO_INFO, STATUS_DIAGNOSTICO_DESCRICAO, STATUS_QUALIFICACAO_INFO, classificacaoDiagnostico, linhasQualificacao, statusQualificacao,
 } from "@/lib/qualificacao-regras";
 import { carregarJornada, type JornadaLead } from "@/lib/rastreamento";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
-const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const ADS_STATUS: Record<string, { label: string; estilo: string }> = {
   enviado: { label: "Enviada", estilo: "bg-emerald-50 text-emerald-800 ring-emerald-600/25" },
   pendente: { label: "Na fila", estilo: "bg-sky-50 text-sky-800 ring-sky-600/25" },

@@ -6,8 +6,9 @@ import { PRIORIDADE_DIAGNOSTICO_INFO } from "@/lib/qualificacao-regras";
 import {
   PRIORIDADE_INFO, STATUS_PRAZO_INFO, colunasDo, iniciais, statusPrazo, type CardKanban, type Quadro,
 } from "@/lib/kanban-regras";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
-const fmtPrazo = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtPrazo = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 export const fmtValor = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 
 /**

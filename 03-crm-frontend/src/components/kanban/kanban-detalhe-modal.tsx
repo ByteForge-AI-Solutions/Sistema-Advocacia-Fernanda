@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { ArrowRightLeft, CircleAlert, History, ListChecks, LoaderCircle, MessageSquare, Route, Save, Trash2, X } from "lucide-react";
 import { TelefoneAcoes } from "@/components/ui/telefone-acoes";
 import { AREAS_JURIDICAS, isAreaJuridica, type MembroEquipe } from "@/lib/advogados";
-import { deInputLocal, paraInputLocal } from "@/lib/datas";
+import { deInputBrasilia, paraInputBrasilia, FUSO_BRASILIA } from "@/lib/datas";
 import {
   PRIORIDADE_INFO, STATUS_PRAZO_INFO, colunasDo, normalizarProcesso, pareceDocumento, rotuloColuna, statusPrazo,
   type CardKanban, type PrioridadeKanban, type Quadro,
@@ -15,7 +15,7 @@ import {
 } from "@/lib/kanban";
 
 type Aba = "detalhes" | "checklist" | "historico";
-const fmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmt = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 export const campoKanban =
   "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-800 outline-none focus:border-navy-500 focus:ring-2 focus:ring-navy-500/20 disabled:bg-slate-50 disabled:text-slate-500 sm:text-sm";
 
@@ -64,7 +64,7 @@ export function KanbanDetalheModal({ card, quadro, podeOperar, equipe, onFechar,
   const tarefa = card.tipo === "tarefa";
   const [form, setForm] = useState({
     titulo: card.titulo, descricao: card.detalhe ?? "", area: card.area, prioridade: card.prioridade as PrioridadeKanban,
-    prazo: card.prazo ? paraInputLocal(card.prazo) : "", processo: card.numeroProcesso ?? "", advogado: card.advogadoId ?? "",
+    prazo: card.prazo ? paraInputBrasilia(card.prazo) : "", processo: card.numeroProcesso ?? "", advogado: card.advogadoId ?? "",
   });
 
   useEffect(() => {
@@ -118,7 +118,7 @@ export function KanbanDetalheModal({ card, quadro, podeOperar, equipe, onFechar,
     if (processo === null) return setErro("Número do processo: use o padrão CNJ (20 dígitos).");
     if (pareceDocumento(titulo) || pareceDocumento(form.descricao)) return setErro("Não registre CPF/CNPJ em texto livre (LGPD).");
     if (!form.advogado) return setErro("Escolha o responsável.");
-    const prazo = form.prazo ? deInputLocal(form.prazo) : null;
+    const prazo = form.prazo ? deInputBrasilia(form.prazo) : null;
     const dados: EdicaoTarefa = {
       titulo, descricao: form.descricao.trim() || null, area_juridica: form.area, prioridade: form.prioridade,
       prazo_fatal: prazo ? prazo.toISOString() : null, numero_processo: processo || null, advogado_id: form.advogado,

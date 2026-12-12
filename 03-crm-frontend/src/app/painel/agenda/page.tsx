@@ -31,7 +31,7 @@ import {
   terminoDoEvento,
   type EventoAgenda,
 } from "@/lib/agenda";
-import { chaveDiaBrasilia, FUSO_BRASILIA, fmtHoraBrasilia } from "@/lib/datas";
+import { chaveDiaBrasilia, diaBrasilia, FUSO_BRASILIA, fmtHoraBrasilia } from "@/lib/datas";
 import { buscarFichas, paraPrioridade } from "@/lib/fichas";
 
 type Periodo = "proximos" | "todos";
@@ -174,7 +174,7 @@ export default function AgendaPage() {
   const router = useRouter();
   const [visao, setVisao] = useState<Visao>("mes");
   const [filtroResponsavel, setFiltroResponsavel] = useState<string>("todos");
-  const [mes, setMes] = useState<Date>(() => primeiroDiaDoMes(new Date()));
+  const [mes, setMes] = useState<Date>(() => primeiroDiaDoMes(diaBrasilia()));
   const [prazosMes, setPrazosMes] = useState<PrazoProcessual[]>([]);
   const [feriados, setFeriados] = useState<Set<string>>(new Set());
   const [toques, setToques] = useState<ToqueAgenda[]>([]);

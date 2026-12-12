@@ -23,11 +23,12 @@ import {
   type StatusPrazo,
   type TipoContagem,
 } from "@/lib/prazos";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
 const campo =
   "mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition focus:border-navy-500 focus:ring-3 focus:ring-navy-500/15";
 const rotulo = "block text-sm font-medium text-slate-700";
-const fmtData = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+const fmtData = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
 
 /** Texto sugerido para a descrição ao escolher a categoria (só se o campo estiver vazio). */
 const DESCRICAO_PADRAO: Partial<Record<CategoriaPrazo, string>> = {

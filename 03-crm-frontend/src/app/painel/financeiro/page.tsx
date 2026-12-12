@@ -6,7 +6,7 @@ import { useAuth } from "@/components/auth-provider";
 import { RegistrarPagamentoModal } from "@/components/clientes/registrar-pagamento-modal";
 import { Toast } from "@/components/toast";
 import { buscarEquipeVisivel, rotuloMembro, type MembroEquipe } from "@/lib/advogados";
-import { chaveDia } from "@/lib/datas";
+import { chaveDia, FUSO_BRASILIA, diaBrasilia } from "@/lib/datas";
 import {
   MEIO_LABEL,
   STATUS_PARCELA_INFO,
@@ -24,7 +24,7 @@ const FILTROS: { valor: Filtro; label: string }[] = [
   { valor: "pagas_mes", label: "Recebidas no mês" },
   { valor: "todas", label: "Todas" },
 ];
-const fmtData = (iso: string) => new Intl.DateTimeFormat("pt-BR").format(new Date(`${iso.slice(0, 10)}T12:00:00`));
+const fmtData = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA }).format(new Date(`${iso.slice(0, 10)}T12:00:00`));
 
 /**
  * Financeiro: parcelas de honorários de todos os contratos visíveis (RLS: sócio vê o
@@ -54,7 +54,7 @@ export default function FinanceiroPage() {
         setParcelas(r.parcelas);
         setDisponivel(r.disponivel);
         setEquipe(membros);
-        setHoje(new Date());
+        setHoje(diaBrasilia()); // data de hoje em Brasília (meio-dia local)
         setErro(null);
         setCarregando(false);
       },

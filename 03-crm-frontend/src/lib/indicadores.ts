@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { instanteBrasilia, relogioBrasilia } from "@/lib/datas";
 
 /** Retorno da RPC crm_indicadores (migração v3): apenas contagens agregadas. */
 export interface Indicadores {
@@ -26,11 +27,11 @@ export const PRESETS: { valor: PresetPeriodo; label: string }[] = [
   { valor: "90d", label: "90 dias" },
 ];
 
-/** Intervalo [inicio, fim) no fuso local para cada atalho. */
+/** Intervalo [inicio, fim) de cada atalho, com os dias contados no horário de Brasília (qualquer fuso do aparelho). */
 export function intervaloDoPreset(p: PresetPeriodo, agora = new Date()): { inicio: Date; fim: Date } {
-  const hoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
-  const amanha = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1);
-  const menos = (dias: number) => new Date(amanha.getFullYear(), amanha.getMonth(), amanha.getDate() - dias);
+  const r = relogioBrasilia(agora);
+  const amanha = instanteBrasilia(r.ano, r.mes, r.dia + 1);
+  const menos = (dias: number) => instanteBrasilia(r.ano, r.mes, r.dia + 1 - dias);
   switch (p) {
     case "7d":
       return { inicio: menos(7), fim: amanha };
@@ -39,12 +40,9 @@ export function intervaloDoPreset(p: PresetPeriodo, agora = new Date()): { inici
     case "90d":
       return { inicio: menos(90), fim: amanha };
     case "mes":
-      return { inicio: new Date(hoje.getFullYear(), hoje.getMonth(), 1), fim: amanha };
+      return { inicio: instanteBrasilia(r.ano, r.mes, 1), fim: amanha };
     case "mes_anterior":
-      return {
-        inicio: new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1),
-        fim: new Date(hoje.getFullYear(), hoje.getMonth(), 1),
-      };
+      return { inicio: instanteBrasilia(r.ano, r.mes - 1, 1), fim: instanteBrasilia(r.ano, r.mes, 1) };
   }
 }
 

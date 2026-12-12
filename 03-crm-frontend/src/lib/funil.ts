@@ -1,6 +1,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
 import type { Temperatura } from "@/lib/leads";
+import { FUSO_BRASILIA, diaSemanaBrasilia, inicioDoDiaBrasilia, noDiaBrasilia } from "@/lib/datas";
 
 /**
  * Funil de atendimento, motivos de perda e cadência de follow-up (migração
@@ -215,18 +216,16 @@ export type EstadoCadencia =
 
 const DIA_MS = 86_400_000;
 
+/** 00:00 de Brasília do dia do instante (o "dia" do toque é o do escritório, não o do aparelho). */
 function inicioDoDia(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return inicioDoDiaBrasilia(d);
 }
 
-/** Dia do toque às 9h; domingo passa para segunda (exceto urgente). Dia 0: 15 min (5 se urgente). */
+/** Dia do toque às 9h de Brasília; domingo passa para segunda (exceto urgente). Dia 0: 15 min (5 se urgente). */
 export function dataDoPasso(ancora: Date, dia: number, urgente: boolean): Date {
   if (dia === 0) return new Date(ancora.getTime() + (urgente ? 5 : 15) * 60_000);
-  const d = inicioDoDia(ancora);
-  d.setDate(d.getDate() + dia);
-  d.setHours(9, 0, 0, 0);
-  if (!urgente && d.getDay() === 0) d.setDate(d.getDate() + 1);
-  return d;
+  const d = noDiaBrasilia(ancora, dia, 9);
+  return !urgente && diaSemanaBrasilia(d) === 0 ? noDiaBrasilia(ancora, dia + 1, 9) : d;
 }
 
 /**
@@ -370,7 +369,7 @@ export interface FichaParaTarefa {
   funil: FunilFicha;
 }
 
-const fmtCurto = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtCurto = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 function horasTexto(h: number): string {
   if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`;
@@ -390,7 +389,7 @@ export function montarTarefas(
   nivel: (f: FichaParaTarefa) => number = () => 0,
 ): Tarefa[] {
   const tarefas: Tarefa[] = [];
-  const fimDoDia = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1).getTime();
+  const fimDoDia = inicioDoDiaBrasilia(agora, 1).getTime(); // 00:00 de amanhã em Brasília
   for (const f of fichas) {
     if (!f.lead.disponivel) continue;
     const n = nivel(f);

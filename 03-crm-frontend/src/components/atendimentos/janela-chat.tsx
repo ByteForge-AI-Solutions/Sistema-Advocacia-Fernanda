@@ -28,13 +28,14 @@ import {
 import { lerDadosEscritorio } from "@/lib/documentos";
 import { avisosOab, preencherMensagem, variaveisPendentes, type MensagemPronta } from "@/lib/mensagens-prontas";
 import { MensagensProntasPainel } from "@/components/atendimentos/mensagens-prontas-painel";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
 type ItemLinha =
   | { tipo: "msg"; id: string; quando: string; direcao: "IN" | "OUT"; texto: string; autor: string; humano: boolean }
   | { tipo: "nota"; id: string; quando: string; texto: string; autor: string; sistema: boolean }
   | { tipo: "saida"; id: string; quando: string; texto: string; autor: string; status: string };
 
-const fmtHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export type AcaoConversa = "assumir" | "devolver" | "encerrar" | "transferir";
 

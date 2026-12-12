@@ -1,35 +1,32 @@
-/** Utilitários de data. Os de cima usam o fuso local do navegador; os "Brasilia", no fim, fixam o horário de Brasília (agenda). */
+/**
+ * Utilitários de data. O fuso oficial do escritório (CRM e Motor Outbound) é o horário de Brasília
+ * (America/Sao_Paulo): toda tela mostra, recebe e calcula "hoje" nesse fuso, qualquer que seja o fuso
+ * do aparelho (ex.: um computador em Cuiabá). O banco guarda o instante (timestamptz); aqui só muda a
+ * leitura e a digitação, nunca o instante gravado.
+ *
+ * Dois tipos de valor:
+ *  - INSTANTE (data_hora_inicio, created_at, proxima_acao_em…): use os utilitários "Brasilia" e os
+ *    formatadores com `timeZone: FUSO_BRASILIA`;
+ *  - DATA DE CALENDÁRIO sem hora (vencimento, data_fatal, células do calendário): Date local ao meio-dia
+ *    (`dataLocal`, `diaBrasilia`), comparada pela `chaveDia`. O meio-dia não muda de data entre os fusos
+ *    do Brasil.
+ */
 
 const dois = (n: number) => String(n).padStart(2, "0");
 
-/** Chave do dia local (YYYY-MM-DD), para agrupar e comparar dias. */
+/** Horário de Brasília: o fuso oficial do escritório. */
+export const FUSO_BRASILIA = "America/Sao_Paulo";
+
+/** Chave (YYYY-MM-DD) de uma DATA DE CALENDÁRIO local (ver `diaBrasilia`). Para instantes, use `chaveDiaBrasilia`. */
 export function chaveDia(d: Date): string {
   return `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`;
-}
-
-/** Date/ISO → valor de <input type="datetime-local"> ("YYYY-MM-DDTHH:MM"). */
-export function paraInputLocal(data: Date | string): string {
-  const d = typeof data === "string" ? new Date(data) : data;
-  return `${chaveDia(d)}T${dois(d.getHours())}:${dois(d.getMinutes())}`;
-}
-
-/** Valor de <input type="datetime-local"> → Date (interpretado no fuso local). Inválido → null. */
-export function deInputLocal(valor: string): Date | null {
-  if (!valor) return null;
-  const d = new Date(valor);
-  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 export function somarMinutos(d: Date, minutos: number): Date {
   return new Date(d.getTime() + minutos * 60_000);
 }
 
-/** Minutos desde 00:00 do horário local. */
-export function minutosDoDia(d: Date): number {
-  return d.getHours() * 60 + d.getMinutes();
-}
-
-/** Próxima hora cheia a partir de agora (sugestão para nova reunião). */
+/** Próxima hora cheia a partir de agora (sugestão para nova reunião; Brasília tem deslocamento de horas inteiras). */
 export function proximaHoraCheia(agora = new Date()): Date {
   const d = new Date(agora);
   d.setMinutes(0, 0, 0);
@@ -37,16 +34,9 @@ export function proximaHoraCheia(agora = new Date()): Date {
   return d;
 }
 
-export const fmtHora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
+// ---------------------------------------------------------------- relógio de Brasília
 
-// ---------------------------------------------------------------- horário de Brasília (agenda)
-// A agenda de reuniões (lista, calendário e formulário) mostra e recebe os horários SEMPRE no horário
-// de Brasília, qualquer que seja o fuso do aparelho (ex.: um computador em Cuiabá). O banco guarda o
-// instante (timestamptz): aqui só muda a leitura e a digitação, nunca o instante gravado.
-
-export const FUSO_BRASILIA = "America/Sao_Paulo";
-
-const partesBrasilia = new Intl.DateTimeFormat("en-US", {
+const partesFmt = new Intl.DateTimeFormat("en-US", {
   timeZone: FUSO_BRASILIA,
   hourCycle: "h23",
   weekday: "short",
@@ -59,8 +49,9 @@ const partesBrasilia = new Intl.DateTimeFormat("en-US", {
 });
 const DIAS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-interface RelogioBrasilia {
+export interface RelogioBrasilia {
   ano: number;
+  /** 1 a 12. */
   mes: number;
   dia: number;
   hora: number;
@@ -70,9 +61,10 @@ interface RelogioBrasilia {
   diaSemana: number;
 }
 
-function relogioBrasilia(d: Date): RelogioBrasilia {
+/** Data e hora do instante no relógio de Brasília. */
+export function relogioBrasilia(d: Date): RelogioBrasilia {
   const p: Record<string, string> = {};
-  for (const x of partesBrasilia.formatToParts(d)) if (x.type !== "literal") p[x.type] = x.value;
+  for (const x of partesFmt.formatToParts(d)) if (x.type !== "literal") p[x.type] = x.value;
   return {
     ano: Number(p.year),
     mes: Number(p.month),
@@ -85,16 +77,48 @@ function relogioBrasilia(d: Date): RelogioBrasilia {
 }
 
 /** Diferença do horário de Brasília para o UTC no instante, em minutos (hoje -180; calculada, não fixa). */
-function deslocamentoBrasiliaMin(d: Date): number {
+function deslocamentoMin(d: Date): number {
   const r = relogioBrasilia(d);
   const comoUtc = Date.UTC(r.ano, r.mes - 1, r.dia, r.hora, r.minuto, r.segundo);
   return Math.round((comoUtc - Math.floor(d.getTime() / 1000) * 1000) / 60_000);
+}
+
+/**
+ * Instante de uma data e hora do relógio de Brasília. Aceita estouro (dia 32, mês 0, hora 24…), como o
+ * Date: `instanteBrasilia(2026, 12, 31 + 1)` = 01/01/2027 00:00 de Brasília.
+ */
+export function instanteBrasilia(ano: number, mes: number, dia: number, hora = 0, minuto = 0, segundo = 0): Date {
+  const comoUtc = Date.UTC(ano, mes - 1, dia, hora, minuto, segundo);
+  let ms = comoUtc - deslocamentoMin(new Date(comoUtc)) * 60_000;
+  ms = comoUtc - deslocamentoMin(new Date(ms)) * 60_000; // perto de troca de fuso, confere de novo
+  return new Date(ms);
+}
+
+/** 00:00 de Brasília do dia do instante (somarDias desloca em dias de calendário). */
+export function inicioDoDiaBrasilia(d: Date, somarDias = 0): Date {
+  const r = relogioBrasilia(d);
+  return instanteBrasilia(r.ano, r.mes, r.dia + somarDias);
+}
+
+/** Instante do dia de Brasília do instante `d` (+ somarDias) às hora:minuto de Brasília. */
+export function noDiaBrasilia(d: Date, somarDias: number, hora: number, minuto = 0): Date {
+  const r = relogioBrasilia(d);
+  return instanteBrasilia(r.ano, r.mes, r.dia + somarDias, hora, minuto);
 }
 
 /** Dia (YYYY-MM-DD) do instante no horário de Brasília. */
 export function chaveDiaBrasilia(d: Date): string {
   const r = relogioBrasilia(d);
   return `${r.ano}-${dois(r.mes)}-${dois(r.dia)}`;
+}
+
+/**
+ * DATA DE CALENDÁRIO (Date local ao meio-dia) do dia de Brasília do instante. Use no lugar de
+ * `new Date()` quando o que importa é "hoje" (prazos, vencimentos, calendário mensal).
+ */
+export function diaBrasilia(d: Date = new Date()): Date {
+  const r = relogioBrasilia(d);
+  return new Date(r.ano, r.mes - 1, r.dia, 12);
 }
 
 /** Dia da semana do instante no horário de Brasília (0 = domingo ... 6 = sábado). */
@@ -126,12 +150,10 @@ export function deInputBrasilia(valor: string): Date | null {
   if (!m) return null;
   const [ano, mes, dia, hora, minuto, segundo] = [m[1], m[2], m[3], m[4], m[5], m[6] ?? "0"].map(Number);
   if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || hora > 23 || minuto > 59 || segundo > 59) return null;
-  const comoUtc = Date.UTC(ano, mes - 1, dia, hora, minuto, segundo);
-  let ms = comoUtc - deslocamentoBrasiliaMin(new Date(comoUtc)) * 60_000;
-  ms = comoUtc - deslocamentoBrasiliaMin(new Date(ms)) * 60_000; // perto de troca de fuso, confere de novo
-  const volta = relogioBrasilia(new Date(ms));
+  const d = instanteBrasilia(ano, mes, dia, hora, minuto, segundo);
+  const volta = relogioBrasilia(d);
   if (volta.dia !== dia || volta.hora !== hora || volta.minuto !== minuto) return null; // 31/02, horário inexistente
-  return new Date(ms);
+  return d;
 }
 
 export const fmtHoraBrasilia = new Intl.DateTimeFormat("pt-BR", {

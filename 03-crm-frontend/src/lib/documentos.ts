@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase/client";
 import { AREAS_JURIDICAS, isAreaJuridica, type AreaJuridica } from "@/lib/advogados";
 import { carregarCadastro, formatarDocumento, salvarCadastro, soDigitos, type ClienteCadastro, type TipoPessoa } from "@/lib/cadastro";
 import { buscarFinanceiroFicha, moedaSemSimbolo, textoFormaPagamento } from "@/lib/financeiro";
+import { FUSO_BRASILIA, chaveDiaBrasilia } from "@/lib/datas";
 
 /**
  * Modelos-base de documentos (Contrato de Honorários e Procuração Ad Judicia).
@@ -109,7 +110,7 @@ export async function carregarDadosIniciais(fichaId: string): Promise<DadosDocum
     forma_pagamento: (contrato && textoFormaPagamento(contrato)) || "à vista, na assinatura deste instrumento",
     foro: escritorio.foro ?? "",
     cidade: escritorio.cidade ?? "",
-    data: new Date().toLocaleDateString("sv-SE"), // yyyy-mm-dd no fuso local
+    data: chaveDiaBrasilia(new Date()), // yyyy-mm-dd no horário de Brasília
     poderes_especiais: false,
   };
 }
@@ -130,7 +131,7 @@ const v = (valor: string, rotulo: string) =>
 
 function dataPorExtenso(iso: string): string {
   const d = iso ? new Date(`${iso}T12:00:00`) : new Date();
-  return new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long", year: "numeric" }).format(d);
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "numeric", month: "long", year: "numeric" }).format(d);
 }
 
 function qualificacaoCliente(d: DadosDocumento) {

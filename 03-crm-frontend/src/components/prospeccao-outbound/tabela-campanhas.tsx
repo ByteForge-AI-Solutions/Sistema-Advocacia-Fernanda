@@ -70,8 +70,8 @@ export function TabelaCampanhas({ campanhas, emAndamento, onAcao }: {
                 )}
                 {janela && (
                   <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"
-                    title={`Janela de disparo no horário de Cuiabá (${FUSO_OUTBOUND})`}>
-                    <Clock className="size-3" aria-hidden /> {janela} <span className="text-slate-500">(Cuiabá)</span>
+                    title={`Janela de disparo no horário de Brasília (${FUSO_OUTBOUND})`}>
+                    <Clock className="size-3" aria-hidden /> {janela} <span className="text-slate-500">(Brasília)</span>
                   </span>
                 )}
               </td>

@@ -14,10 +14,11 @@ import {
   isMotivoPerda,
   type IndicadoresFunil,
 } from "@/lib/funil";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
 const fmtNum = new Intl.NumberFormat("pt-BR");
 const fmtPct = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
-const fmtData = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+const fmtData = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", year: "numeric" });
 
 /** Cor única das barras (navy-500): validada no dataviz para superfície clara. */
 const COR_BARRA = "bg-navy-500";

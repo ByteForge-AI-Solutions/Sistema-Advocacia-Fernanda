@@ -13,6 +13,7 @@ import {
   detectarColunas,
   dividirEmLotes,
   formatarTaxa,
+  FUSO_OUTBOUND,
   JANELA_PADRAO_OUTBOUND,
   lerCsv,
   mensagemErro,
@@ -168,7 +169,8 @@ test("v24 agenda da IA: a rota só repassa os parâmetros conhecidos", () => {
   assert.equal(queryHorarios(new URLSearchParams(`area_caso=${"x".repeat(65)}`)), "", "valor gigante não segue");
 });
 
-test("janela de disparo: 07:00–22:00 (America/Cuiaba), 7 dias no padrão ISO do Motor (1 = segunda, 7 = domingo)", () => {
+test("janela de disparo: 07:00–22:00 no horário de Brasília (America/Sao_Paulo), 7 dias no padrão ISO do Motor (1 = segunda, 7 = domingo)", () => {
+  assert.equal(FUSO_OUTBOUND, "America/Sao_Paulo");
   assert.deepEqual({ ...JANELA_PADRAO_OUTBOUND }, { horario_inicio: "07:00", horario_fim: "22:00", dias_semana: [1, 2, 3, 4, 5, 6, 7] });
   // Fallback da rota: o que faltar recebe o padrão do escritório; o que veio fica.
   assert.deepEqual(comJanelaPadrao({ nome: "X" }), { nome: "X", horario_inicio: "07:00", horario_fim: "22:00", dias_semana: [1, 2, 3, 4, 5, 6, 7] });

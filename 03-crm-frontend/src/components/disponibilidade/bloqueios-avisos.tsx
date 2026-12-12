@@ -25,10 +25,11 @@ import {
   type StatusAgora,
 } from "@/lib/disponibilidade-regras";
 import { contemDocumentoPessoal } from "@/lib/leads";
+import { deInputBrasilia, FUSO_BRASILIA } from "@/lib/datas";
 
 const campo = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-navy-500 focus:ring-2 focus:ring-navy-500/20";
-const fmt = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-const fmtDia = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" });
+const fmt = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtDia = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, weekday: "short", day: "2-digit", month: "2-digit" });
 
 /** Status ao vivo (atualiza a cada minuto). */
 export function StatusAoVivo({ advogadoId }: { advogadoId: string }) {
@@ -79,7 +80,12 @@ export function Bloqueios({ advogadoId, podeEditar, onAviso }: { advogadoId: str
     if (contemDocumentoPessoal(titulo)) return setErro("Não registre CPF/CNPJ no motivo.");
     let periodo: { inicio: Date; fim: Date } | null;
     if (diaInteiro) periodo = periodoDiaInteiro(de.slice(0, 10), (ate || de).slice(0, 10));
-    else periodo = de && ate ? { inicio: new Date(de), fim: new Date(ate) } : null;
+    else {
+      // Horário de Brasília, qualquer que seja o fuso do aparelho.
+      const inicio = deInputBrasilia(de);
+      const fim = deInputBrasilia(ate);
+      periodo = inicio && fim ? { inicio, fim } : null;
+    }
     if (!periodo || !(periodo.fim > periodo.inicio)) return setErro("Confira o período: o fim precisa ser depois do início.");
     try {
       await criarAusencia(advogadoId, { titulo, ...periodo, dia_inteiro: diaInteiro });

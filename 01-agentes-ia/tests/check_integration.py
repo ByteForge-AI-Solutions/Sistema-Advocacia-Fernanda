@@ -807,6 +807,16 @@ for arq in [*(FN/'outbound-agenda').glob('*.ts'), FN/'notificar-reuniao-advogado
 for rel in ('src/app/painel/agenda/page.tsx', 'src/components/agenda/calendario-mensal.tsx'):
     ag=(CLI/rel).read_text(encoding='utf-8')
     assert 'fmtHoraBrasilia' in ag and not re.search(r'\bfmtHora\.format', ag), f'v26: {rel} fora do horário de Brasília'
+# v26: fuso oficial = Brasília em todas as telas (formatadores, "hoje", datetime-local) e na janela de disparo.
+for f in (CLI/'src').rglob('*.ts*'):
+    t=f.read_text(encoding='utf-8')
+    for m in re.finditer(r'new Intl\.DateTimeFormat\("pt-BR"(?:\)|, \{[^}]*\})', t):
+        assert 'timeZone' in m.group(0), f'v26: formatador sem timeZone (fuso do aparelho) em {f.name}'
+    # reuniao-modal.tsx (protegido) importa os utilitários de Brasília com os nomes antigos.
+    aliases = 'deInputBrasilia as deInputLocal' in t and 'paraInputBrasilia as paraInputLocal' in t
+    proibido = r'\b(toLocaleDateString|toLocaleTimeString)\(' if aliases else r'\b(paraInputLocal|deInputLocal|toLocaleDateString|toLocaleTimeString)\b'
+    assert not re.search(proibido, t), f'v26: data no fuso do aparelho em {f.name}'
+assert 'export const FUSO_OUTBOUND = "America/Sao_Paulo"' in (CLI/'src/lib/outbound-regras.ts').read_text(encoding='utf-8'), 'v26: janela de disparo no horário de Brasília'
 modal=(CLI/'src/components/agenda/reuniao-modal.tsx').read_text(encoding='utf-8')
 assert 'deInputBrasilia as deInputLocal' in modal and 'paraInputBrasilia as paraInputLocal' in modal and '.getDay()' not in modal, 'v26: formulário de reunião fora do horário de Brasília'
 srv24=(CLI/'src/lib/outbound-agenda-servidor.ts').read_text(encoding='utf-8')

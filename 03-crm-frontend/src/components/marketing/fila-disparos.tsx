@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { listarDisparos, processarAgora, reprocessarDisparos, type Disparo } from "@/lib/marketing";
 import { EVENTO_LABEL, PLATAFORMA_LABEL, STATUS_ENVIO_INFO, explicarErro } from "@/lib/marketing-regras";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
-const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const reprocessavel = (d: Disparo) => d.status_envio === "erro" || d.status_envio === "ignorado_sem_configuracao";
 
 /** Fila de disparos (sem dado pessoal: plataforma, evento, status e código técnico). */

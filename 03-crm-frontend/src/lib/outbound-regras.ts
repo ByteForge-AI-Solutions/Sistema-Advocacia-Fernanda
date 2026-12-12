@@ -555,10 +555,11 @@ export function montarMapeamento(vars: VariavelTemplate[]): { ok: true; mapeamen
 export const IDIOMAS_TEMPLATE = ["pt_BR", "en_US", "es_ES"] as const;
 
 // ------------------------------------------------------------------ janela de disparo
-// O Motor só envia (1º contato e follow-ups) dentro da janela da campanha, no fuso de Cuiabá:
-// `now() at time zone 'America/Cuiaba'`, dia por `extract(isodow)` e hora em [horario_inicio, horario_fim).
+// O Motor só envia (1º contato e follow-ups) dentro da janela da campanha, no horário de Brasília (fuso
+// oficial do escritório, migração 004 do Motor): `now() at time zone 'America/Sao_Paulo'`, dia por
+// `extract(isodow)` e hora em [horario_inicio, horario_fim) — o término é exclusivo.
 // A janela só é definida na criação (o PATCH /campanhas do Motor não a aceita).
-export const FUSO_OUTBOUND = "America/Cuiaba";
+export const FUSO_OUTBOUND = "America/Sao_Paulo";
 export const HORARIO_INICIO_PADRAO = "07:00";
 export const HORARIO_FIM_PADRAO = "22:00";
 /**
@@ -576,11 +577,11 @@ export const DIA_SEMANA_ISO_LABEL: Record<number, { curto: string; longo: string
   7: { curto: "Dom", longo: "Domingo" },
 };
 export interface JanelaDisparo {
-  horario_inicio: string; // "HH:MM", horário de Cuiabá
+  horario_inicio: string; // "HH:MM", horário de Brasília
   horario_fim: string; // exclusivo: com "22:00", o último envio sai até 21:59
   dias_semana: number[]; // ISO 1..7
 }
-/** Padrão do escritório: todos os dias, das 07:00 às 22:00 (Cuiabá). */
+/** Padrão do escritório: todos os dias, das 07:00 às 22:00 (horário de Brasília; 22:00 exclusivo). */
 export const JANELA_PADRAO_OUTBOUND: Readonly<JanelaDisparo> = Object.freeze({
   horario_inicio: HORARIO_INICIO_PADRAO,
   horario_fim: HORARIO_FIM_PADRAO,

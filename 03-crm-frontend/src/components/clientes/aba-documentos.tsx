@@ -16,10 +16,11 @@ import {
   type CategoriaDocumento,
   type DocumentoFicha,
 } from "@/lib/repositorio";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
 const campo =
   "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-navy-500 focus:ring-3 focus:ring-navy-500/15";
-const fmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmt = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** Repositório de arquivos da ficha (bucket privado; acesso por URL assinada de 2 minutos). */
 export function AbaDocumentos({ fichaId, perfil, onAviso }: { fichaId: string; perfil: Advogado; onAviso: (msg: string) => void }) {

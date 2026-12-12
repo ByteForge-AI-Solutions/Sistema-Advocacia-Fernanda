@@ -1,6 +1,7 @@
 import { infoAutor, tituloTemplate, type MensagemHistorico } from "@/lib/outbound-regras";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
-const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /**
  * Conversa da prospecção em balões: lead à esquerda; Cláudia (IA), equipe, campanha, follow-up e

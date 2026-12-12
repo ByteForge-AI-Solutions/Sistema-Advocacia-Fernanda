@@ -22,10 +22,11 @@ import {
 import { formatarTelefoneLead, podeEditarLeads, podeVerLeadsPorAdvogado, taxaConversao, veEquipeNosLeads, type Metricas } from "@/lib/leads-advogados-regras";
 import { CANAL_INFO, isCanal } from "@/lib/marketing-regras";
 import { STATUS_QUALIFICACAO_INFO, fichaDaUrl, statusQualificacao } from "@/lib/qualificacao-regras";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
 const fmtNum = new Intl.NumberFormat("pt-BR");
 const fmtPct = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
-const fmtData = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+const fmtData = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", year: "2-digit" });
 const rotuloCanal = (c: string) => (isCanal(c) ? CANAL_INFO[c].label : c);
 
 // ?ficha=<uuid> (link direto, dentro do CRM): lido sem useSearchParams (sem Suspense) e sem divergir na hidratação.

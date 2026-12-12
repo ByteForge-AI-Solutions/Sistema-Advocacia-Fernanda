@@ -4,17 +4,18 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Gavel, MessageCircleReply } from "lucide-react";
 import { AREAS_JURIDICAS, isAreaJuridica } from "@/lib/advogados";
 import { eventoCancelado, type EventoAgenda } from "@/lib/agenda";
-import { chaveDia, chaveDiaBrasilia, fmtHoraBrasilia } from "@/lib/datas";
+import { chaveDia, chaveDiaBrasilia, diaBrasilia, fmtHoraBrasilia, FUSO_BRASILIA } from "@/lib/datas";
 import { paraPrioridade } from "@/lib/fichas";
 import { CATEGORIA_INFO, identificacaoPrazo, urgenciaDoPrazo, type PrazoProcessual } from "@/lib/prazos";
 
 const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const MAX_POR_DIA = 3;
-const fmtMes = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" });
-const fmtDiaLongo = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+const fmtMes = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, month: "long", year: "numeric" });
+const fmtDiaLongo = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, weekday: "long", day: "numeric", month: "long" });
 
+/** 1º dia do mês como data de calendário (meio-dia local; ver datas.ts). */
 export function primeiroDiaDoMes(d: Date) {
-  return new Date(d.getFullYear(), d.getMonth(), 1);
+  return new Date(d.getFullYear(), d.getMonth(), 1, 12);
 }
 
 /** Limites do mês em "YYYY-MM-DD" (para consultar prazos). */
@@ -181,7 +182,7 @@ export function CalendarioMensal({
     const total = new Date(mes.getFullYear(), mes.getMonth() + 1, 0).getDate();
     const vazias = inicio.getDay();
     const lista: (Date | null)[] = Array.from({ length: vazias }, () => null);
-    for (let d = 1; d <= total; d++) lista.push(new Date(mes.getFullYear(), mes.getMonth(), d));
+    for (let d = 1; d <= total; d++) lista.push(new Date(mes.getFullYear(), mes.getMonth(), d, 12));
     while (lista.length % 7 !== 0) lista.push(null);
     return lista;
   }, [mes]);
@@ -196,7 +197,7 @@ export function CalendarioMensal({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => onMudarMes(new Date(mes.getFullYear(), mes.getMonth() - 1, 1))}
+            onClick={() => onMudarMes(new Date(mes.getFullYear(), mes.getMonth() - 1, 1, 12))}
             aria-label="Mês anterior"
             className="rounded-lg p-2 text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-white"
           >
@@ -204,14 +205,14 @@ export function CalendarioMensal({
           </button>
           <button
             type="button"
-            onClick={() => onMudarMes(primeiroDiaDoMes(agora))}
+            onClick={() => onMudarMes(primeiroDiaDoMes(diaBrasilia(agora)))}
             className="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 ring-1 ring-inset ring-slate-200 hover:bg-white"
           >
             Hoje
           </button>
           <button
             type="button"
-            onClick={() => onMudarMes(new Date(mes.getFullYear(), mes.getMonth() + 1, 1))}
+            onClick={() => onMudarMes(new Date(mes.getFullYear(), mes.getMonth() + 1, 1, 12))}
             aria-label="Próximo mês"
             className="rounded-lg p-2 text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-white"
           >

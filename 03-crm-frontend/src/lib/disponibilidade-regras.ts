@@ -107,11 +107,27 @@ export function localValido(v: string): boolean {
   return t.length <= 300 && !/[\u0000-\u001F\u007F<>]/.test(t) && !/^\s*(javascript|data|vbscript|file|http):/i.test(t);
 }
 
-/** Ausência de dia inteiro: do início do 1º dia até o início do dia seguinte ao último (hora local). */
+// Meia-noite de Brasília (o fuso da grade), qualquer que seja o fuso do aparelho. Módulo puro (testado no
+// Node), por isso sem importar datas.ts: mesma conta de instanteBrasilia.
+const relogioSP = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Sao_Paulo", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+});
+function meiaNoiteBrasilia(ano: number, mes: number, dia: number): Date {
+  const comoUtc = Date.UTC(ano, mes - 1, dia);
+  const desloc = (ms: number) => {
+    const p: Record<string, number> = {};
+    for (const x of relogioSP.formatToParts(new Date(ms))) if (x.type !== "literal") p[x.type] = Number(x.value);
+    return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(ms / 60_000) * 60_000) / 60_000);
+  };
+  let ms = comoUtc - desloc(comoUtc) * 60_000;
+  ms = comoUtc - desloc(ms) * 60_000;
+  return new Date(ms);
+}
+
+/** Ausência de dia inteiro: das 00:00 do 1º dia até as 00:00 do dia seguinte ao último (horário de Brasília). */
 export function periodoDiaInteiro(de: string, ate: string): { inicio: Date; fim: Date } | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || ate < de) return null;
-  const inicio = new Date(`${de}T00:00:00`);
-  const fim = new Date(`${ate}T00:00:00`);
-  fim.setDate(fim.getDate() + 1);
-  return { inicio, fim };
+  const [a1, m1, d1] = de.split("-").map(Number);
+  const [a2, m2, d2] = ate.split("-").map(Number);
+  return { inicio: meiaNoiteBrasilia(a1, m1, d1), fim: meiaNoiteBrasilia(a2, m2, d2 + 1) };
 }

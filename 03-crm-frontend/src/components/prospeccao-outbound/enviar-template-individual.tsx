@@ -21,8 +21,9 @@ import {
 import { CatalogoTemplates } from "./catalogo-templates";
 import { ConversaMensagens } from "./conversa-mensagens";
 import { campoOutbound } from "./nova-campanha-form";
+import { FUSO_BRASILIA } from "@/lib/datas";
 
-const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtDataHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const TIPO_INPUT: Record<string, "text" | "url"> = { link: "url" };
 
 /**
