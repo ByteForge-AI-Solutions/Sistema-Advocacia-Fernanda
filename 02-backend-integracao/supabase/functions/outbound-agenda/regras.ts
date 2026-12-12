@@ -1,14 +1,16 @@
 /**
  * Regras puras da Edge outbound-agenda (v24), testáveis no Node: contrato com a IA do Motor Outbound
- * ("Cláudia"), fuso de Cuiabá e respostas.
+ * ("Cláudia"), fuso de Brasília e respostas.
  *
- * O CRM guarda a grade dos advogados no horário de Brasília (crm_slot_motivo); a IA conversa no
- * horário de Cuiabá (o do Motor). Todo horário que sai daqui vai com o fuso explícito (-04:00) e o
- * texto "horário de Cuiabá"; todo horário que entra sem fuso é lido como horário de Cuiabá.
+ * Todo o agendamento da Cláudia usa o horário de Brasília (America/Sao_Paulo), o mesmo da grade dos
+ * advogados (crm_slot_motivo). Todo horário que sai daqui vai com o fuso explícito (-03:00) e o texto
+ * "horário de Brasília"; todo horário que entra sem fuso é lido como horário de Brasília. Horário que
+ * entra COM fuso (Z ou ±hh:mm) vale pelo instante que representa, sem nova conversão: um início
+ * oferecido antes da padronização (ex.: ...T08:00:00-04:00) continua sendo o mesmo instante.
  */
 import { ehAreaJuridica, ehTipoCaso } from "../receber-lead-outbound/payload.ts";
 
-export const FUSO = "America/Cuiaba";
+export const FUSO = "America/Sao_Paulo";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TELEFONE_E164_BR = /^55[1-9][0-9]9[0-9]{8}$/;
 const COM_FUSO = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
@@ -23,15 +25,15 @@ function relogio(d: Date): { y: number; m: number; d: number; h: number; mi: num
   for (const x of partes.formatToParts(d)) if (x.type !== "literal") p[x.type] = Number(x.value);
   return { y: p.year, m: p.month, d: p.day, h: p.hour, mi: p.minute, s: p.second };
 }
-/** Diferença do fuso de Cuiabá para o UTC, em minutos (hoje -240; calculada, não fixa). */
+/** Diferença do horário de Brasília para o UTC, em minutos (hoje -180; calculada, não fixa). */
 export function deslocamentoMin(d: Date): number {
   const r = relogio(d);
   return Math.round((Date.UTC(r.y, r.m - 1, r.d, r.h, r.mi, r.s) - Math.floor(d.getTime() / 1000) * 1000) / 60_000);
 }
 const dois = (n: number) => String(n).padStart(2, "0");
 
-/** Date → "2026-12-14T08:00:00-04:00" (relógio de Cuiabá). */
-export function isoCuiaba(d: Date): string {
+/** Date → "2026-12-14T09:00:00-03:00" (relógio de Brasília). */
+export function isoBrasilia(d: Date): string {
   const r = relogio(d);
   const off = deslocamentoMin(d);
   const sinal = off < 0 ? "-" : "+";
@@ -40,7 +42,7 @@ export function isoCuiaba(d: Date): string {
 }
 
 /**
- * Horário vindo da IA → ISO em UTC. Com fuso (Z ou ±hh:mm), vale o fuso; sem fuso, é horário de Cuiabá.
+ * Horário vindo da IA → ISO em UTC. Com fuso (Z ou ±hh:mm), vale o fuso; sem fuso, é horário de Brasília.
  * Devolve null se não for uma data/hora válida.
  */
 export function inicioParaUtc(v: unknown): string | null {
@@ -66,22 +68,22 @@ const fmtDiaSemana = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, weekday:
 const fmtDiaMes = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
 
 export interface SlotFormatado {
-  inicio: string; // ISO com o fuso de Cuiabá
+  inicio: string; // ISO com o fuso de Brasília
   fim: string;
   inicio_utc: string;
-  data: string; // AAAA-MM-DD em Cuiabá
+  data: string; // AAAA-MM-DD em Brasília
   dia_semana: string;
-  hora: string; // HH:MM em Cuiabá
+  hora: string; // HH:MM em Brasília
   hora_fim: string;
   duracao_minutos: number;
-  exibicao: string; // "segunda-feira, 14/12 às 08:00 (horário de Cuiabá)"
+  exibicao: string; // "segunda-feira, 14/12 às 09:00 (horário de Brasília)"
 }
 
 export function formatarSlot(inicio: string, fim: string): SlotFormatado {
   const a = new Date(inicio);
   const b = new Date(fim);
-  const ia = isoCuiaba(a);
-  const ib = isoCuiaba(b);
+  const ia = isoBrasilia(a);
+  const ib = isoBrasilia(b);
   const dia = fmtDiaSemana.format(a);
   return {
     inicio: ia,
@@ -92,7 +94,7 @@ export function formatarSlot(inicio: string, fim: string): SlotFormatado {
     hora: ia.slice(11, 16),
     hora_fim: ib.slice(11, 16),
     duracao_minutos: Math.round((b.getTime() - a.getTime()) / 60_000),
-    exibicao: `${dia}, ${fmtDiaMes.format(a)} às ${ia.slice(11, 16)} (horário de Cuiabá)`,
+    exibicao: `${dia}, ${fmtDiaMes.format(a)} às ${ia.slice(11, 16)} (horário de Brasília)`,
   };
 }
 
@@ -205,7 +207,7 @@ export function validarAgendamento(corpo: unknown): { ok: true; pedido: PedidoAg
       area = doExtra === "invalida" ? null : doExtra;
     }
     const inicio = inicioParaUtc(c.data_hora_inicio);
-    if (!inicio) return { ok: false, erro: "data_hora_inicio inválida (ISO 8601; sem fuso = horário de Cuiabá)" };
+    if (!inicio) return { ok: false, erro: "data_hora_inicio inválida (ISO 8601; sem fuso = horário de Brasília)" };
     let duracao_minutos: number | null = null;
     if (c.duracao_minutos !== null && c.duracao_minutos !== undefined) {
       if (typeof c.duracao_minutos !== "number" || !Number.isInteger(c.duracao_minutos) || c.duracao_minutos < 15 || c.duracao_minutos > 240) {

@@ -21,12 +21,14 @@ import {
   type EventoAgenda,
   type StatusEvento,
 } from "@/lib/agenda";
+// Formulário sempre no horário de Brasília, qualquer que seja o fuso do aparelho (o instante gravado não muda).
 import {
-  chaveDia,
-  deInputLocal,
-  fmtHora,
-  minutosDoDia,
-  paraInputLocal,
+  chaveDiaBrasilia as chaveDia,
+  deInputBrasilia as deInputLocal,
+  diaSemanaBrasilia,
+  fmtHoraBrasilia as fmtHora,
+  minutosDoDiaBrasilia as minutosDoDia,
+  paraInputBrasilia as paraInputLocal,
   proximaHoraCheia,
   somarMinutos,
 } from "@/lib/datas";
@@ -210,9 +212,9 @@ export function ReuniaoModal({ perfil, responsaveis, eventos, evento, onFechar, 
     const disp = disponibilidades.get(form.advogado_id);
     if (disp) {
       // Grade por dia: cada dia da semana tem sua própria janela de atendimento.
-      const janela = disp.dias.find((d) => d.dia_semana === ini.getDay());
+      const janela = disp.dias.find((d) => d.dia_semana === diaSemanaBrasilia(ini));
       if (!janela) {
-        lista.push(`${ehProprio ? "Você não atende" : `${nome} não atende`} neste dia (${nomeDia(ini.getDay())}).`);
+        lista.push(`${ehProprio ? "Você não atende" : `${nome} não atende`} neste dia (${nomeDia(diaSemanaBrasilia(ini))}).`);
       } else {
         const foraDoHorario =
           minutosDoDia(ini) < paraMinutos(janela.hora_inicio) ||
@@ -220,7 +222,7 @@ export function ReuniaoModal({ perfil, responsaveis, eventos, evento, onFechar, 
           minutosDoDia(fimEfetivo) > paraMinutos(janela.hora_fim);
         if (foraDoHorario) {
           lista.push(
-            `Fora do horário de atendimento de ${nomeDia(ini.getDay())} (${janela.hora_inicio} às ${janela.hora_fim}).`,
+            `Fora do horário de atendimento de ${nomeDia(diaSemanaBrasilia(ini))} (${janela.hora_inicio} às ${janela.hora_fim}).`,
           );
         }
       }
@@ -441,7 +443,7 @@ export function ReuniaoModal({ perfil, responsaveis, eventos, evento, onFechar, 
 
             {/* Início / Fim */}
             <div>
-              <label htmlFor="inicio" className={rotulo}>Início</label>
+              <label htmlFor="inicio" className={rotulo}>Início <span className="font-normal text-slate-500">(horário de Brasília)</span></label>
               <input
                 id="inicio"
                 type="datetime-local"
@@ -453,7 +455,7 @@ export function ReuniaoModal({ perfil, responsaveis, eventos, evento, onFechar, 
               />
             </div>
             <div>
-              <label htmlFor="fim" className={rotulo}>Término</label>
+              <label htmlFor="fim" className={rotulo}>Término <span className="font-normal text-slate-500">(horário de Brasília)</span></label>
               <input
                 id="fim"
                 type="datetime-local"

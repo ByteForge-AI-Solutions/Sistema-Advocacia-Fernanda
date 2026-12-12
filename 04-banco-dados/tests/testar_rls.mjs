@@ -1711,7 +1711,7 @@ const agFora = await agendarIa({ ...baseAg, telefone: "5565981110004", advogado_
 ok(agFora?.motivo === "indisponivel" && agFora.detalhe === "fora_expediente", "Fora da grade do advogado: recusado (mesmo motor da v15)");
 for (const [extra, motivo, desc] of [
   [{ advogado_id: adv.karolina }, "advogado_fora_da_area", "Advogado que não atende a área"],
-  [{ data_hora_inicio: "2030-01-10T10:00:00" }, "horario_invalido", "Horário sem fuso (a Edge converte o de Cuiabá)"],
+  [{ data_hora_inicio: "2030-01-10T10:00:00" }, "horario_invalido", "Horário sem fuso (a Edge converte o de Brasília)"],
   [{ data_hora_inicio: iso(Date.now() - 3_600_000) }, "horario_invalido", "Horário no passado"],
   [{ telefone: "556533334444" }, "telefone_invalido", "Telefone fora do padrão"],
   [{ link_reuniao: "javascript:alert(1)" }, "link_invalido", "Link que não é https"],

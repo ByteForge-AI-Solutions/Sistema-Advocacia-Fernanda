@@ -31,23 +31,24 @@ import {
   terminoDoEvento,
   type EventoAgenda,
 } from "@/lib/agenda";
-import { chaveDia, fmtHora } from "@/lib/datas";
+import { chaveDiaBrasilia, FUSO_BRASILIA, fmtHoraBrasilia } from "@/lib/datas";
 import { buscarFichas, paraPrioridade } from "@/lib/fichas";
 
 type Periodo = "proximos" | "todos";
 type Visao = "mes" | "lista";
 type EstadoModal = { modo: "novo" } | { modo: "editar"; evento: EventoAgenda } | null;
 
-const fmtDia = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" });
-const fmtDiaAno = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-const fmtDataCurta = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" });
+// Reuniões sempre no horário de Brasília, qualquer que seja o fuso do aparelho (o instante gravado não muda).
+const fmtDia = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, weekday: "long", day: "numeric", month: "long" });
+const fmtDiaAno = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const fmtDataCurta = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO_BRASILIA, day: "2-digit", month: "2-digit" });
 
 function rotuloDia(d: Date, agora: Date) {
-  const amanha = new Date(agora);
-  amanha.setDate(agora.getDate() + 1);
-  const texto = d.getFullYear() === agora.getFullYear() ? fmtDia.format(d) : fmtDiaAno.format(d);
-  if (chaveDia(d) === chaveDia(agora)) return { destaque: "Hoje", texto };
-  if (chaveDia(d) === chaveDia(amanha)) return { destaque: "Amanhã", texto };
+  const amanha = new Date(agora.getTime() + 86_400_000);
+  const dia = chaveDiaBrasilia(d);
+  const texto = dia.slice(0, 4) === chaveDiaBrasilia(agora).slice(0, 4) ? fmtDia.format(d) : fmtDiaAno.format(d);
+  if (dia === chaveDiaBrasilia(agora)) return { destaque: "Hoje", texto };
+  if (dia === chaveDiaBrasilia(amanha)) return { destaque: "Amanhã", texto };
   return { destaque: null, texto };
 }
 
@@ -75,7 +76,7 @@ function EventoCard({
   const fim = evento.data_hora_fim ? new Date(evento.data_hora_fim) : null;
   const passado = terminoDoEvento(evento) < agora;
   const acontecendo = !cancelado && inicio <= agora && fim !== null && fim > agora;
-  const fimEmOutroDia = fim && chaveDia(fim) !== chaveDia(inicio);
+  const fimEmOutroDia = fim && chaveDiaBrasilia(fim) !== chaveDiaBrasilia(inicio);
   const dur = fim ? duracao(inicio, fim) : null;
 
   return (
@@ -103,12 +104,12 @@ function EventoCard({
       <div className="flex items-start justify-between gap-3">
         <p className="flex items-center gap-1.5 text-sm font-semibold tabular-nums text-navy-900">
           <Clock className="size-4 text-navy-400" aria-hidden />
-          <time dateTime={evento.data_hora_inicio}>{fmtHora.format(inicio)}</time>
+          <time dateTime={evento.data_hora_inicio}>{fmtHoraBrasilia.format(inicio)}</time>
           {fim && (
             <>
               <span className="text-slate-400">–</span>
               <time dateTime={evento.data_hora_fim ?? undefined}>
-                {fimEmOutroDia ? `${fmtDataCurta.format(fim)} ${fmtHora.format(fim)}` : fmtHora.format(fim)}
+                {fimEmOutroDia ? `${fmtDataCurta.format(fim)} ${fmtHoraBrasilia.format(fim)}` : fmtHoraBrasilia.format(fim)}
               </time>
             </>
           )}
@@ -304,7 +305,7 @@ export default function AgendaPage() {
     const mapa = new Map<string, { dia: Date; itens: EventoAgenda[] }>();
     for (const e of lista) {
       const inicio = new Date(e.data_hora_inicio);
-      const chave = chaveDia(inicio);
+      const chave = chaveDiaBrasilia(inicio);
       if (!mapa.has(chave)) mapa.set(chave, { dia: inicio, itens: [] });
       mapa.get(chave)!.itens.push(e);
     }
@@ -324,7 +325,7 @@ export default function AgendaPage() {
             <CalendarDays className="size-6 text-navy-700" aria-hidden />
             Agenda de reuniões
           </h1>
-          <p className="mt-1 text-sm text-slate-500">Compromissos em ordem cronológica.</p>
+          <p className="mt-1 text-sm text-slate-500">Compromissos em ordem cronológica, no horário de Brasília.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

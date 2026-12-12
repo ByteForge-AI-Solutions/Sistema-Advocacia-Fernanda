@@ -7,7 +7,7 @@
 -- no horário agendado, sem link. O aviso ao advogado (crm_notificacoes_retirar → Edge
 -- notificar-reuniao-advogado) passa a dizer o mesmo para ESSAS reuniões:
 --   * nova coluna agendado_pela_ia (a reunião tem linha em crm_outbound_agendamentos), que a Edge usa
---     para mostrar o horário de Cuiabá com o de Brasília entre parênteses e a instrução de contato;
+--     para mostrar o horário de Brasília (rótulo explícito) e a instrução de contato;
 --   * canal = 'whatsapp' e local_ou_link = NULL, qualquer que seja a preferência do advogado
 --     (advogado_preferencias.canal_reuniao_padrao / local_ou_link_padrao) ou o link da agenda.
 --

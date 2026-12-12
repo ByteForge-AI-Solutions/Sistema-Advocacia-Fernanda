@@ -211,7 +211,7 @@ GRANT EXECUTE ON FUNCTION public.crm_outbound_ficha_ativa(text), public.crm_outb
 -- Devolve { ok, advogado_id, advogado_nome, area, tipo_caso, slots: [{ inicio, fim }] } com até
 -- p_por_dia horários por dia (espalhados pelo expediente) nos p_dias primeiros dias com vaga, nas
 -- próximas 3 semanas. Passo = duração (a da grade do advogado, ou p_duracao), a partir da entrada,
--- como o dfu_ofertar e o crm_sugerir_horarios_alternativos. A Edge formata no fuso de Cuiabá.
+-- como o dfu_ofertar e o crm_sugerir_horarios_alternativos. A Edge formata no horário de Brasília.
 CREATE OR REPLACE FUNCTION public.crm_outbound_horarios(p_area text, p_advogado uuid DEFAULT NULL, p_telefone text DEFAULT NULL,
   p_dias integer DEFAULT 5, p_duracao integer DEFAULT NULL, p_por_dia integer DEFAULT 4)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = '' AS $$
@@ -364,7 +364,7 @@ BEGIN
     v_adv := (d->>'advogado_id')::uuid;
   END IF;
   IF coalesce(d->>'lead_id', '') ~* v_uuid THEN v_motor_lead := (d->>'lead_id')::uuid; END IF;
-  -- Horário sempre com fuso explícito (a Edge converte o horário de Cuiabá sem fuso).
+  -- Horário sempre com fuso explícito (a Edge converte o horário de Brasília sem fuso).
   IF coalesce(d->>'data_hora_inicio', '') ~ '^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$' THEN
     BEGIN
       v_ini := (d->>'data_hora_inicio')::timestamptz;

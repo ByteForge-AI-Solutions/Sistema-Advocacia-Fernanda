@@ -18,7 +18,8 @@
  *     e aviso no WhatsApp do advogado (crm_notificacoes_reuniao → notificar-reuniao-advogado).
  *   - depois de marcar, acorda os dois workers (melhor esforço: o cron de cada um processa de qualquer jeito).
  *
- * Fuso: tudo o que sai vai no horário de Cuiabá (-04:00), o do Motor; horário sem fuso que entra é de Cuiabá.
+ * Fuso: tudo o que sai vai no horário de Brasília (-03:00), o mesmo da grade; horário sem fuso que entra é de
+ * Brasília. Horário com fuso explícito vale pelo instante (sem conversão dupla).
  *
  *   supabase functions deploy outbound-agenda --no-verify-jwt
  * Secrets: OUTBOUND_WEBHOOK_TOKEN (obrigatório), OUTBOUND_AREA_PADRAO (opcional), NOTIFICACOES_TOKEN,

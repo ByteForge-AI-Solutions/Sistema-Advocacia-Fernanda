@@ -7,7 +7,8 @@ import { repassarParaAgenda } from "@/lib/outbound-agenda-servidor";
  * Cabeçalho: x-outbound-webhook-token (o mesmo do webhook receber-lead-outbound).
  *
  * Mesma grade do atendimento receptivo (disponibilidade, almoço, ausências, feriados e agenda). Se o
- * telefone já tem ficha com responsável, os horários são os dele. Resposta no fuso America/Cuiaba:
+ * telefone já tem ficha com responsável, os horários são os dele. Resposta no horário de Brasília
+ * (America/Sao_Paulo, -03:00, exibicao com "(horário de Brasília)"):
  * { ok, fuso, advogado_id, advogado_nome, area, tipo_caso, total, horarios: [{ inicio, fim, data,
  *   dia_semana, hora, exibicao, ... }], dias: [{ data, dia_semana, horarios }] }.
  */

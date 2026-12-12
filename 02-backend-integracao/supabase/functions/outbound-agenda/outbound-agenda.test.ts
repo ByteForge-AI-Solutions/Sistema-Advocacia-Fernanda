@@ -1,9 +1,9 @@
-// Testes da Edge outbound-agenda (v24): fuso de Cuiabá, contrato com a IA do Motor, token, limites e RPCs.
+// Testes da Edge outbound-agenda (v24, fuso de Brasília desde a v26): fuso, contrato com a IA do Motor, token, limites e RPCs.
 // Handler real com Deno e fetch simulados. Dados fictícios.
 // Uso: node --test 02-backend-integracao/supabase/functions/outbound-agenda/outbound-agenda.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agruparPorDia, formatarSlot, inicioParaUtc, isoCuiaba, respostaDeMotivo, validarAgendamento, validarConsulta } from "./regras.ts";
+import { agruparPorDia, FUSO, formatarSlot, inicioParaUtc, isoBrasilia, respostaDeMotivo, validarAgendamento, validarConsulta } from "./regras.ts";
 
 type Handler = (req: Request) => Promise<Response>;
 const TOKEN = "token-outbound-ficticio-0123456789abcdef";
@@ -63,32 +63,42 @@ const PEDIDO = {
   nome: "Maria Souza",
   empresa: "Empresa Exemplo Ltda",
   area_caso: "tributario_execucao_fiscal",
-  data_hora_inicio: "2026-12-14T08:00",
+  data_hora_inicio: "2026-12-14T09:00",
   duracao_minutos: 30,
   resumo_conversa: "Lead com execução fiscal; quer reunião.",
   dados_extras: { campanha_nome: "Execução fiscal — dezembro", link_reuniao: "https://meet.google.com/abc-defg-hij", cpf_socio: "não vai" },
 };
 
-test("fuso: Cuiabá é -04:00; horário sem fuso é lido como Cuiabá", () => {
-  assert.equal(isoCuiaba(new Date("2026-12-14T12:00:00Z")), "2026-12-14T08:00:00-04:00");
-  assert.equal(inicioParaUtc("2026-12-14T08:00"), "2026-12-14T12:00:00.000Z");
-  assert.equal(inicioParaUtc("2026-12-14 08:00:00"), "2026-12-14T12:00:00.000Z");
-  assert.equal(inicioParaUtc("2026-12-14T08:00:00-03:00"), "2026-12-14T11:00:00.000Z", "fuso explícito vence");
+test("fuso: Brasília é -03:00; horário sem fuso é lido como Brasília", () => {
+  assert.equal(FUSO, "America/Sao_Paulo");
+  assert.equal(isoBrasilia(new Date("2026-12-14T12:00:00Z")), "2026-12-14T09:00:00-03:00");
+  assert.equal(isoBrasilia(new Date("2026-12-15T02:30:00Z")), "2026-12-14T23:30:00-03:00", "data de Brasília, não a do UTC");
+  assert.equal(inicioParaUtc("2026-12-14T09:00"), "2026-12-14T12:00:00.000Z");
+  assert.equal(inicioParaUtc("2026-12-14 09:00:00"), "2026-12-14T12:00:00.000Z");
+  assert.equal(inicioParaUtc("2026-12-14T09:00:00-03:00"), "2026-12-14T12:00:00.000Z", "fuso explícito vence");
   assert.equal(inicioParaUtc("2026-12-14T12:00:00Z"), "2026-12-14T12:00:00.000Z");
+  // Início oferecido antes da padronização (-04:00): é o mesmo instante, sem conversão dupla nem deslocamento.
+  assert.equal(inicioParaUtc("2026-12-14T08:00:00-04:00"), "2026-12-14T12:00:00.000Z");
+  assert.equal(formatarSlot(inicioParaUtc("2026-12-14T08:00:00-04:00")!, "2026-12-14T12:30:00Z").inicio, "2026-12-14T09:00:00-03:00");
   for (const ruim of ["2026-02-31T08:00", "amanhã às 8", "2026-12-14", "2026-12-14T25:00", 1765713600000, null]) {
     assert.equal(inicioParaUtc(ruim), null, String(ruim));
   }
 });
 
-test("slots formatados para a IA: data, dia da semana, hora e texto em Cuiabá", () => {
+test("slots formatados para a IA: data, dia da semana, hora e texto em Brasília", () => {
   const s = formatarSlot(SLOTS[0].inicio, SLOTS[0].fim);
-  assert.equal(s.inicio, "2026-12-14T08:00:00-04:00");
-  assert.equal(s.fim, "2026-12-14T08:30:00-04:00");
+  assert.equal(s.inicio, "2026-12-14T09:00:00-03:00");
+  assert.equal(s.fim, "2026-12-14T09:30:00-03:00");
+  assert.equal(s.inicio_utc, "2026-12-14T12:00:00.000Z", "o instante gravado não muda");
   assert.equal(s.data, "2026-12-14");
-  assert.equal(s.hora, "08:00");
+  assert.equal(s.hora, "09:00");
   assert.equal(s.duracao_minutos, 30);
   assert.equal(s.dia_semana, "segunda-feira");
-  assert.equal(s.exibicao, "segunda-feira, 14/12 às 08:00 (horário de Cuiabá)");
+  assert.equal(s.exibicao, "segunda-feira, 14/12 às 09:00 (horário de Brasília)");
+  // Virada do dia: 23:30 de Brasília é 02:30 UTC do dia seguinte; data, dia da semana e hora seguem Brasília.
+  const noite = formatarSlot("2026-12-15T02:30:00Z", "2026-12-15T03:00:00Z");
+  assert.deepEqual([noite.data, noite.dia_semana, noite.hora, noite.hora_fim], ["2026-12-14", "segunda-feira", "23:30", "00:00"]);
+  assert.equal(noite.exibicao, "segunda-feira, 14/12 às 23:30 (horário de Brasília)");
   const dias = agruparPorDia(SLOTS.map((x) => formatarSlot(x.inicio, x.fim)));
   assert.deepEqual(dias.map((d) => [d.data, d.horarios.length]), [["2026-12-14", 2], ["2026-12-15", 1]]);
 });
@@ -147,15 +157,17 @@ test("handler: token antes de tudo; sem token forte a função fica fechada", as
   ENV.OUTBOUND_WEBHOOK_TOKEN = antigo;
 });
 
-test("handler GET: horários livres no fuso de Cuiabá, agrupados por dia", async () => {
+test("handler GET: horários livres no fuso de Brasília, agrupados por dia", async () => {
   saidas.length = 0;
   const r = await get("area_caso=tributario_execucao_fiscal&telefone=5565999991234&duracao_minutos=30");
   assert.equal(r.status, 200);
   assert.equal(r.headers.get("cache-control"), "no-store");
   const j = await r.json();
-  assert.equal(j.fuso, "America/Cuiaba");
+  assert.equal(j.fuso, "America/Sao_Paulo");
   assert.equal(j.total, 3);
-  assert.equal(j.horarios[0].inicio, "2026-12-14T08:00:00-04:00");
+  assert.equal(j.horarios[0].inicio, "2026-12-14T09:00:00-03:00");
+  assert.equal(j.horarios[0].exibicao, "segunda-feira, 14/12 às 09:00 (horário de Brasília)");
+  assert.equal(/cuiab/i.test(JSON.stringify(j)), false, "nenhuma referência a Cuiabá na resposta");
   assert.equal(j.dias.length, 2);
   const chamada = saidas.find((s) => s.url.endsWith("/rpc/crm_outbound_horarios"))!;
   assert.equal(chamada.init.redirect, "error");
@@ -176,8 +188,9 @@ test("handler POST: marca a reunião, acorda aviso e Google; duplicado não acor
   const r = await post(PEDIDO);
   assert.equal(r.status, 201);
   const j = await r.json();
-  assert.equal(j.inicio, "2026-12-14T08:00:00-04:00");
-  assert.equal(j.exibicao, "segunda-feira, 14/12 às 08:00 (horário de Cuiabá)");
+  assert.equal(j.inicio, "2026-12-14T09:00:00-03:00");
+  assert.equal(j.exibicao, "segunda-feira, 14/12 às 09:00 (horário de Brasília)");
+  assert.equal(/cuiab/i.test(JSON.stringify(j)), false, "nenhuma referência a Cuiabá na resposta");
   assert.equal(j.aviso_whatsapp, "pendente");
   const rpcBody = JSON.parse(String(saidas.find((s) => s.url.endsWith("/rpc/crm_outbound_agendar_reuniao"))!.init.body));
   assert.equal(rpcBody.p_area_padrao, "tributario");

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Gavel, MessageCircleReply } from "lucide-react";
 import { AREAS_JURIDICAS, isAreaJuridica } from "@/lib/advogados";
 import { eventoCancelado, type EventoAgenda } from "@/lib/agenda";
-import { chaveDia, fmtHora } from "@/lib/datas";
+import { chaveDia, chaveDiaBrasilia, fmtHoraBrasilia } from "@/lib/datas";
 import { paraPrioridade } from "@/lib/fichas";
 import { CATEGORIA_INFO, identificacaoPrazo, urgenciaDoPrazo, type PrazoProcessual } from "@/lib/prazos";
 
@@ -109,12 +109,12 @@ onAbrirToque?: (t: ToqueAgenda) => void;
     <button
       type="button"
       onClick={() => onAbrirEvento(e)}
-      title={`${fmtHora.format(new Date(e.data_hora_inicio))} ${e.titulo_evento}${e.ficha ? ` — ${e.ficha.nome_cliente}` : ""} (${rotuloArea(e.area_juridica)})`}
+      title={`${fmtHoraBrasilia.format(new Date(e.data_hora_inicio))} ${e.titulo_evento}${e.ficha ? ` — ${e.ficha.nome_cliente}` : ""} (${rotuloArea(e.area_juridica)})`}
       className={`block w-full rounded px-1.5 py-0.5 text-left text-[11px] transition hover:bg-navy-100 ${
         cancelado ? "text-slate-400 line-through" : "text-slate-800"
       } ${alta && !cancelado ? "bg-white ring-1 ring-inset ring-red-300" : "bg-navy-50"}`}
     >
-      <span className="font-semibold tabular-nums text-navy-800">{fmtHora.format(new Date(e.data_hora_inicio))}</span>{" "}
+      <span className="font-semibold tabular-nums text-navy-800">{fmtHoraBrasilia.format(new Date(e.data_hora_inicio))}</span>{" "}
       <span>{e.ficha?.nome_cliente ?? e.titulo_evento}</span>
       {!compacto && <span className="text-slate-500"> · {rotuloArea(e.area_juridica)}</span>}
       {!compacto && e.responsavel && <span className="text-slate-500"> · {e.responsavel.nome.split(" ")[0]}</span>}
@@ -156,9 +156,10 @@ export function CalendarioMensal({
     const mapa = new Map<string, ItemDia[]>();
     const add = (k: string, item: ItemDia) => mapa.set(k, [...(mapa.get(k) ?? []), item]);
     for (const p of prazos) add(p.data_fatal.slice(0, 10), { tipo: "prazo", chave: `p${p.id}`, prazo: p });
-    for (const e of eventos) add(chaveDia(new Date(e.data_hora_inicio)), { tipo: "evento", chave: `e${e.id}`, evento: e });
+    // Reunião no dia de Brasília (as células são dias do calendário, sem fuso).
+    for (const e of eventos) add(chaveDiaBrasilia(new Date(e.data_hora_inicio)), { tipo: "evento", chave: `e${e.id}`, evento: e });
     // Toque atrasado aparece no dia de hoje (não some no passado).
-    const hojeChave = chaveDia(agora);
+    const hojeChave = chaveDiaBrasilia(agora);
     for (const t of toques) {
       const k = t.vencido ? hojeChave : chaveDia(t.devidoEm);
       add(k, { tipo: "toque", chave: `t${t.fichaId}`, toque: t });
@@ -185,7 +186,7 @@ export function CalendarioMensal({
     return lista;
   }, [mes]);
 
-  const hoje = chaveDia(agora);
+  const hoje = chaveDiaBrasilia(agora); // "hoje" do escritório (Brasília)
   const itensAbertos = diaAberto ? (porDia.get(diaAberto) ?? []) : [];
 
   return (

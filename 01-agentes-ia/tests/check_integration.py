@@ -104,6 +104,8 @@ assert edge.index('const state = await persist(parsed)') < edge.index('return ne
 # hash renovado.
 # v13 (marketing, 2026-12-02, aprovado): advogados.ts ganhou o cargo 'marketing_digital' (CARGOS,
 # CARGO_LABEL e validarPerfil sem supervisor); só o hash de advogados.ts foi renovado.
+# v26 (horário de Brasília na agenda, 2026-12-11): reuniao-modal.tsx passou a ler e gravar o formulário
+# no horário de Brasília (datas.ts, *Brasilia), qualquer que seja o fuso do aparelho; só esse hash foi renovado.
 # O hash é calculado com fim de linha normalizado (CRLF → LF): no Windows o git
 # (core.autocrlf) troca o fim de linha no checkout sem alterar o conteúdo.
 protected={
@@ -112,7 +114,7 @@ protected={
  '03-crm-frontend/src/lib/disponibilidade.ts':'a41dd7d431b7f4bb046a63b8bd70c40a68d781312e1d94ea89632fd710642245',
  '03-crm-frontend/src/lib/fichas.ts':'4c4807ac87e343542bbc8fd8510b3f13011f2c11b1e00e5baf69169cd74d9b63',
  '03-crm-frontend/src/components/auth-provider.tsx':'e231dd519cb9c9f1d3a96dacc7c7e399a1a40566f1228b8c2f9265c68a6fa1e7',
- '03-crm-frontend/src/components/agenda/reuniao-modal.tsx':'0c9980e6663a85b17bed166e97cda43ea675999a814346ac80ffb7e306fedd64',
+ '03-crm-frontend/src/components/agenda/reuniao-modal.tsx':'77d54fc4631d580d4cb92f2d3ea1a221eae8de0ebb58161429a20bb54880b39a',
  '03-crm-frontend/src/app/painel/page.tsx':'fb576cafebf40d7765f00028f8953d5ec41477515b3184205ee112d1d9999182',
  '04-banco-dados/schema.sql':'e9ff8aab1021a7c0cb3e54c4152bdf310bde549dd0507022f98eadd502a42968',
 }
@@ -348,8 +350,10 @@ if shutil.which('node'):
                  str(CLI/'tests/kanban.test.mjs'),
                  # v22: webhook do Motor Outbound e regras da tela (telefone E.164, CSV/XLSX, lotes).
                  str(FN/'receber-lead-outbound/receber-lead-outbound.test.ts'),str(CLI/'tests/outbound.test.mjs'),
-                 # v24: agenda da IA da prospecção (fuso de Cuiabá, contrato, token, RPCs e workers).
-                 str(FN/'outbound-agenda/outbound-agenda.test.ts')]
+                 # v24/v26: agenda da IA da prospecção (horário de Brasília, contrato, token, RPCs e workers).
+                 str(FN/'outbound-agenda/outbound-agenda.test.ts'),
+                 # v26: agenda do CRM no horário de Brasília, com o aparelho em outro fuso.
+                 str(CLI/'tests/agenda-brasilia.test.mjs')]
     r=subprocess.run(['node','--test',*testes_node],capture_output=True,text=True,encoding='utf-8',timeout=300)
     assert r.returncode==0, 'testes das Edge Functions/CSV falharam:\n'+r.stdout[-2000:]+r.stderr[-1000:]
     edge_msg=[l for l in r.stdout.splitlines() if l.startswith('ℹ pass')]
@@ -783,14 +787,28 @@ assert 'const MIN_TOKEN = 32' in oag and 'token.length < MIN_TOKEN' in oag, 'out
 assert oag.index('fixedTimeEquals(req.headers.get("x-outbound-webhook-token")') < oag.index('bloqueado(ip)'), 'outbound-agenda: token antes do limite por IP'
 assert 'rpc("crm_outbound_horarios"' in oag and 'rpc("crm_outbound_agendar_reuniao"' in oag, 'outbound-agenda: banco só pelas RPCs'
 assert re.search(r'\[functions\.outbound-agenda\]\s*\nverify_jwt = false', cfg_supa), 'outbound-agenda no config.toml'
-# v25: aviso da reunião da IA (Cláudia) = WhatsApp sem link, horário de Cuiabá; worker só da service_role.
+# v25: aviso da reunião da IA (Cláudia) = WhatsApp sem link; worker só da service_role.
 v25=(MIG/'20261211_v25_aviso_reuniao_ia_whatsapp.sql').read_text(encoding='utf-8')
 assert '20261211_v25_aviso_reuniao_ia_whatsapp.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v25 na lista MIGRACOES'
 assert 'SECURITY DEFINER' not in re.sub(r'--[^\n]*', '', v25), 'v25: nenhuma função SECURITY DEFINER'
 assert re.search(r'REVOKE ALL ON FUNCTION[^;]*public\.crm_notificacoes_retirar\(integer\)[^;]*FROM PUBLIC, anon, authenticated;', v25), 'v25: worker de avisos só da service_role'
 assert not re.search(r'\b(UPDATE|INSERT INTO|DELETE FROM)\s+public\.agenda_advogados', v25), 'v25: não altera a agenda (só o que o worker lê)'
 msg25=(FN/'notificar-reuniao-advogado/mensagem.ts').read_text(encoding='utf-8')
-assert 'agendado_pela_ia' in msg25 and 'America/Cuiaba' in msg25 and 'no horário agendado' in msg25, 'v25: aviso da IA em horário de Cuiabá com instrução de contato'
+assert 'agendado_pela_ia' in msg25 and 'no horário agendado' in msg25, 'v25: aviso da IA com instrução de contato'
+# v26: todo o agendamento da Cláudia (horários, confirmação, aviso ao advogado e agenda do CRM) só no
+# horário de Brasília. A janela de disparo das campanhas (America/Cuiaba no Motor) é outra coisa e não muda.
+assert 'const TZ = "America/Sao_Paulo"' in msg25 and 'horário de Brasília' in msg25, 'v26: aviso da IA no horário de Brasília'
+reg24=(FN/'outbound-agenda/regras.ts').read_text(encoding='utf-8')
+assert 'export const FUSO = "America/Sao_Paulo"' in reg24 and '(horário de Brasília)' in reg24, 'v26: agenda da IA no horário de Brasília'
+for arq in [*(FN/'outbound-agenda').glob('*.ts'), FN/'notificar-reuniao-advogado/mensagem.ts',
+            CLI/'src/app/api/outbound/horarios-disponiveis/route.ts', CLI/'src/app/api/outbound/agendar-reuniao/route.ts']:
+    if arq.name.endswith('.test.ts'): continue
+    assert not re.search(r'cuiab', arq.read_text(encoding='utf-8'), re.I), f'v26: referência a Cuiabá no agendamento ({arq.name})'
+for rel in ('src/app/painel/agenda/page.tsx', 'src/components/agenda/calendario-mensal.tsx'):
+    ag=(CLI/rel).read_text(encoding='utf-8')
+    assert 'fmtHoraBrasilia' in ag and not re.search(r'\bfmtHora\.format', ag), f'v26: {rel} fora do horário de Brasília'
+modal=(CLI/'src/components/agenda/reuniao-modal.tsx').read_text(encoding='utf-8')
+assert 'deInputBrasilia as deInputLocal' in modal and 'paraInputBrasilia as paraInputLocal' in modal and '.getDay()' not in modal, 'v26: formulário de reunião fora do horário de Brasília'
 srv24=(CLI/'src/lib/outbound-agenda-servidor.ts').read_text(encoding='utf-8')
 assert 'redirect: "error"' in srv24 and 'SERVICE_ROLE' not in srv24 and 'OUTBOUND_WEBHOOK_TOKEN' not in srv24.split('*/', 1)[1], 'rotas da agenda da IA: só repassam à Edge (sem chave de servidor nem token no Next)'
 for rota in ('horarios-disponiveis', 'agendar-reuniao'):
