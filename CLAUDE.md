@@ -4,14 +4,33 @@ Guia para o Claude Code trabalhar neste repositório: Recepcionista Jurídico IA
 
 ## Estrutura do repositório
 
-- `01-agentes-ia/`: fluxos n8n, prompts de triagem e regras multimodais.
+- `01-agentes-ia/`: fluxos n8n, prompts de triagem e regras multimodais. `tests/check_integration.py` é o teste de integração do repositório inteiro.
 - `02-backend-integracao/`: webhooks, travas de mídia, lógica de prioridade e APIs de tribunais.
-- `03-crm-frontend/`: CRM em Next.js (App Router + TypeScript + Tailwind CSS), com `@supabase/supabase-js` e `lucide-react`.
-- `04-banco-dados/`: `schema.sql` com a modelagem do Supabase (PostgreSQL).
+  - `supabase/functions/`: Edge Functions (Deno) com os testes `*.test.ts` ao lado; `_shared/` tem o código comum (segurança, limites, rede segura).
+  - Caminhos críticos: `outbound-agenda/` (agenda da Cláudia), `receber-lead-outbound/` (handoff do Motor), `notificar-reuniao-advogado/` (aviso no WhatsApp do advogado) e `meta-webhook/` (bot receptivo).
+  - `scripts/importar-pgfn.mjs`: importador local da PGFN.
+- `03-crm-frontend/`: CRM em Next.js (App Router + TypeScript + Tailwind CSS), com `@supabase/supabase-js` e `lucide-react`. Os testes ficam em `tests/*.test.mjs`.
+- `04-banco-dados/`: `schema.sql` com a modelagem do Supabase (PostgreSQL), `migrations/` (incrementais) e `tests/` (teste de invasão do RLS em PGlite).
+- `05-contratos-compartilhados/`: contratos de dados com o bot (`contratos-bot.ts`).
+- `STATUS.md`: estado operacional deste repositório **e** do Motor Outbound (`../Motor-Outbound-WhatsApp`).
 
-**Fuso oficial (v26): horário de Brasília (`America/Sao_Paulo`)** em todo o ecossistema (CRM, Edge Functions, n8n e Motor Outbound: agenda, agendamento da Cláudia, avisos, janela de disparo das campanhas, relatórios e filtros). O banco guarda instantes (`timestamptz`); o fuso só entra na leitura, na digitação e no cálculo de "hoje". Toda tela usa `timeZone: FUSO_BRASILIA` e os utilitários `*Brasilia` de `src/lib/datas.ts`, nunca o fuso do aparelho (um computador em Cuiabá vê e grava Brasília).
+**Fuso oficial (v26): horário de Brasília (`America/Sao_Paulo`)** em todo o ecossistema (CRM, Edge Functions, n8n e Motor Outbound: agenda, agendamento da Cláudia, avisos, janela de disparo das campanhas, relatórios e filtros). O banco guarda instantes (`timestamptz`); o fuso só entra na leitura, na digitação e no cálculo de "hoje". Toda tela usa `timeZone: FUSO_BRASILIA` e os utilitários `*Brasilia` de `src/lib/datas.ts`, nunca o fuso do aparelho (um computador em Cuiabá vê e grava Brasília). As regras permanentes do agendamento estão em `outbound-agenda` (v24–v26), na migração v24 e em `src/lib/datas.ts`, descritos abaixo.
 
 Credenciais ficam em `.env`/`.env.local` (ignorados pelo git). Os dados são sensíveis (LGPD): nunca registre CPF, telefone ou relato de cliente em logs, commits ou fixtures reais.
+
+## Rotina de trabalho
+
+- **Antes de qualquer tarefa operacional** (deploy, migração, campanha, importação ou limpeza de dados), leia `STATUS.md`. **Ao concluir cada entrega**, atualize esse arquivo, mesmo quando a mudança foi feita só no Motor. O estado operacional fica só nele, não neste CLAUDE.md nem no do Motor.
+- **Segredos:** não abra, não copie, não cite e não faça commit de `.env`, `.env.local` (inclusive `03-crm-frontend/.env.local`), credenciais, tokens, chaves (`service_role`, Meta, OpenAI, Motor) ou valores de `supabase secrets`. Para saber o nome de uma variável, consulte `.env.example`, `01-agentes-ia/config.example.env` e este arquivo.
+- **Validação por tipo de entrega:**
+  - **Front (`03-crm-frontend/`)**, rodar dentro da pasta: `npx tsc --noEmit`, `npm run lint` e `npm run build`, com `NODE_OPTIONS="--max-old-space-size=640 --max-semi-space-size=2"`. O pacote não tem script `test`; os `tests/*.test.mjs` rodam pelo `check_integration.py`.
+  - **Edge Functions (`02-backend-integracao/supabase/functions/`):** os `*.test.ts` rodam com `node --test` pelo `check_integration.py`. O CRM não tem `deno.json` e o `deno check` não faz parte da validação daqui.
+  - **Banco (`04-banco-dados/`):** migração nova entra em `MIGRACOES` de `tests/aplicar.mjs`, e o teste roda dentro de `04-banco-dados/tests` com `npm ci && npm test` (sem o `NODE_OPTIONS` acima).
+  - **Toda entrega:** `py 01-agentes-ia/tests/check_integration.py`, na raiz. Ele também roda o teste de RLS, se `node_modules` existir. A última asserção só passa numa cópia sem `.env.local` (seção "Hashes").
+- **Arquivos protegidos** (8 hashes no `check_integration.py`: `advogados.ts`, `agenda.ts`, `disponibilidade.ts`, `fichas.ts`, `auth-provider.tsx`, `reuniao-modal.tsx`, `app/painel/page.tsx` e `schema.sql`): crie a funcionalidade em arquivo novo. Se a mudança for inevitável, faça só o mínimo e:
+  1. renove o hash no teste, com um comentário datado (como o da v26 para `reuniao-modal.tsx`);
+  2. registre a mudança na seção "Hashes" deste arquivo;
+  3. avise a equipe do bot e anote o aviso, ou a falta dele, em `STATUS.md`.
 
 ## Banco de dados (`04-banco-dados/schema.sql`)
 
