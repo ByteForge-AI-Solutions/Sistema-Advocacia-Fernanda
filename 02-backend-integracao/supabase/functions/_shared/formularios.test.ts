@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fbcDe, linhaPlanilha, linkWhatsapp, montarEventoLeadSite, planilhaPermitida, urlDaPagina, validarPedidoFormulario } from "./formularios.ts";
-import { corpoWhatsapp, montarMensagem, quando, variaveisAviso } from "../notificar-reuniao-advogado/mensagem.ts";
+import { corpoWhatsapp, montarMensagem, ONDE_REUNIAO_IA, quando, quandoCuiaba, variaveisAviso } from "../notificar-reuniao-advogado/mensagem.ts";
 
 const SESSAO = "sessao_ficticia_0123456789abcdefghijk";
 const PERG = "0b6a0e9e-0000-4000-8000-000000000001";
@@ -98,6 +98,30 @@ test("Aviso de reunião (v24): reunião da prospecção traz empresa e tipo de c
   assert.equal(variaveisAviso({ ...AVISO, tipo_caso: "outro" })[3], "Direito Tributário", "\"Outro\" não polui a área");
   assert.equal(variaveisAviso({ ...AVISO, tipo_caso: "inventado" })[3], "Direito Tributário");
   assert.ok(montarMensagem({ ...AVISO, empresa: "Empresa Exemplo Ltda" }).includes("Cliente: Cliente Teste (Empresa Exemplo Ltda)"));
+});
+
+test("Aviso de reunião (v25): reunião da Cláudia em horário de Cuiabá (Brasília entre parênteses), WhatsApp e instrução de contato", () => {
+  const ia = { ...AVISO, empresa: "Empresa Exemplo Ltda", tipo_caso: "tributario_execucao_fiscal", agendado_pela_ia: true };
+  const vars = variaveisAviso(ia);
+  assert.equal(vars.length, 5, "o template aprovado na Meta continua com 5 variáveis");
+  assert.ok(vars.every((v) => !/[\n\t]/.test(v) && !/ {5,}/.test(v)), "variáveis aceitas pela Meta");
+  assert.equal(vars[1], "segunda-feira, 14/12/2026, das 10:00 às 11:00, horário de Cuiabá (das 11:00 às 12:00 no horário de Brasília)");
+  assert.equal(vars[2], "Cliente Teste (Empresa Exemplo Ltda) — +55 (66) 90000-0000", "telefone do cliente no aviso");
+  assert.equal(vars[4], "WhatsApp — entre em contato com o cliente pelo WhatsApp no horário agendado");
+  assert.equal(vars[4], ONDE_REUNIAO_IA);
+  assert.ok(!vars.join(" ").includes("meet.google.com"), "a preferência Google Meet do advogado não vale para a reunião da IA");
+  const texto = montarMensagem(ia);
+  assert.ok(texto.includes("Quando: segunda-feira, 14/12/2026, das 10:00 às 11:00, horário de Cuiabá (das 11:00 às 12:00 no horário de Brasília)"));
+  assert.ok(texto.includes("Onde: WhatsApp — entre em contato com o cliente pelo WhatsApp no horário agendado"));
+  // Virada do dia: a data de Brasília aparece no parêntese.
+  assert.equal(quandoCuiaba("2026-12-15T03:30:00Z", "2026-12-15T04:00:00Z"),
+    "segunda-feira, 14/12/2026, das 23:30 às 00:00, horário de Cuiabá (terça-feira, 15/12/2026, das 00:30 às 01:00 no horário de Brasília)");
+  // Demais reuniões: sem mudança (horário de Brasília e canal/link do advogado).
+  for (const comum of [AVISO, { ...AVISO, agendado_pela_ia: false }, { ...AVISO, agendado_pela_ia: null }]) {
+    const v = variaveisAviso(comum);
+    assert.equal(v[1], "segunda-feira, 14/12/2026, das 11:00 às 12:00");
+    assert.equal(v[4], "Google Meet / Videoconferência — https://meet.google.com/abc-defg-hij");
+  }
 });
 
 test("Aviso de reunião: template aprovado quando configurado; senão texto", () => {

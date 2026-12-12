@@ -764,8 +764,9 @@ ok((await como("caio", "SELECT id FROM crm_notificacoes_reuniao")).rows.length >
 const fila = await comoServico("SELECT * FROM crm_notificacoes_retirar(50)");
 const ativo = fila.find((n) => n.agenda_ativa && n.whatsapp === "5566999001122");
 ok(ativo && ativo.cliente_nome === "Cliente Caio" && ativo.cliente_telefone === "5566900000000" && ativo.area === "tributario"
-  && ativo.canal === "google_meet" && ativo.local_ou_link === "https://meet.google.com/abc-defg-hij" && ativo.advogado_nome.startsWith("Caio"),
-  "Worker recebe quando, cliente, telefone, área, canal e link para montar a mensagem");
+  && ativo.canal === "google_meet" && ativo.local_ou_link === "https://meet.google.com/abc-defg-hij" && ativo.advogado_nome.startsWith("Caio")
+  && ativo.agendado_pela_ia === false,
+  "Worker recebe quando, cliente, telefone, área, canal e link para montar a mensagem (reunião comum mantém a preferência do advogado)");
 ok(fila.some((n) => !n.agenda_ativa), "Aviso do horário antigo (remarcado) vem marcado como inativo");
 await comoServico("SELECT crm_notificacoes_concluir($1, 'enviado', NULL)", [ativo.id]);
 const reenvio = await como("caio", "SELECT crm_notificacao_reenviar($1) AS s", [ativo.id]);
@@ -1738,6 +1739,25 @@ const idAviso = (await db.query("SELECT id FROM crm_notificacoes_reuniao WHERE a
 const avisoAg = (await comoServico("SELECT * FROM crm_notificacoes_retirar(100)")).find((n) => n.id === idAviso);
 ok(avisoAg?.empresa === "Empresa Agenda Ltda" && avisoAg.tipo_caso === "tributario_execucao_fiscal" && avisoAg.cliente_nome === "Lead Agenda IA"
   && avisoAg.cliente_telefone === "5565981110002" && avisoAg.agenda_ativa === true, "Worker do aviso recebe cliente, empresa e tipo de caso");
+// v25 por cima da v24 reaplicada acima (seção 8q): reaplicar também confere que é idempotente.
+const reV25 = await db.exec(fs.readFileSync(path.join(raizRepo, "04-banco-dados/migrations/20261211_v25_aviso_reuniao_ia_whatsapp.sql"), "utf8"))
+  .then(() => null, (e) => e.message);
+ok(reV25 === null, "v25 é reaplicável" + (reV25 ? " — " + reV25 : ""));
+// v25: reunião da Cláudia = WhatsApp sem link, mesmo com o Caio preferindo Google Meet com link (seção 8k);
+// o instante e o link gravados na agenda não mudam (a reunião do Google, com link, continua com ele).
+const agIa = (await db.query("SELECT data_hora_inicio FROM agenda_advogados WHERE id = $1", [ag1?.agenda_id])).rows[0];
+await db.query("UPDATE crm_notificacoes_reuniao SET proxima_tentativa_em = now() - interval '1 minute' WHERE id = $1", [idAviso]);
+const avisoIa = (await comoServico("SELECT * FROM crm_notificacoes_retirar(100)")).find((n) => n.id === idAviso);
+ok(avisoIa?.agendado_pela_ia === true && avisoIa.canal === "whatsapp" && avisoIa.local_ou_link === null && avisoIa.cliente_telefone === "5565981110002"
+  && new Date(avisoIa.inicio).getTime() === new Date(agIa?.data_hora_inicio).getTime(),
+  "v25: aviso da reunião da IA vem marcado, com telefone do cliente, canal WhatsApp e sem link, no mesmo instante da agenda");
+const idAvisoG = (await db.query("SELECT id FROM crm_notificacoes_reuniao WHERE agenda_id = $1", [agG?.agenda_id])).rows[0]?.id;
+await db.query("UPDATE crm_notificacoes_reuniao SET status_envio = 'pendente', proxima_tentativa_em = now() - interval '1 minute' WHERE id = $1", [idAvisoG]);
+const avisoG = (await comoServico("SELECT * FROM crm_notificacoes_retirar(100)")).find((n) => n.id === idAvisoG);
+const linkG = (await db.query("SELECT link_reuniao FROM agenda_advogados WHERE id = $1", [agG?.agenda_id])).rows[0]?.link_reuniao;
+ok(avisoG?.agendado_pela_ia === true && avisoG.canal === "whatsapp" && avisoG.local_ou_link === null && linkG === "https://meet.google.com/abc-defg-hij",
+  "v25: reunião da IA com link gravado (fila do Google) avisa WhatsApp sem link, e a agenda mantém o link");
+ok(/permission denied/i.test((await como("caio", "SELECT * FROM crm_notificacoes_retirar(5)")).erro ?? ""), "v25: worker de avisos continua só da service_role");
 // Quem lê os agendamentos da IA: a regra da ficha.
 ok((await como("caio", "SELECT empresa FROM crm_outbound_agendamentos WHERE ficha_id = $1", [ag1?.ficha_id])).rows.length === 1
   && (await como("fernanda", "SELECT empresa FROM crm_outbound_agendamentos WHERE ficha_id = $1", [ag1?.ficha_id])).rows.length === 1, "Responsável e sócia leem o agendamento");

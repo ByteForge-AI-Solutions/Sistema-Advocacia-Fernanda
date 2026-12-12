@@ -783,6 +783,14 @@ assert 'const MIN_TOKEN = 32' in oag and 'token.length < MIN_TOKEN' in oag, 'out
 assert oag.index('fixedTimeEquals(req.headers.get("x-outbound-webhook-token")') < oag.index('bloqueado(ip)'), 'outbound-agenda: token antes do limite por IP'
 assert 'rpc("crm_outbound_horarios"' in oag and 'rpc("crm_outbound_agendar_reuniao"' in oag, 'outbound-agenda: banco só pelas RPCs'
 assert re.search(r'\[functions\.outbound-agenda\]\s*\nverify_jwt = false', cfg_supa), 'outbound-agenda no config.toml'
+# v25: aviso da reunião da IA (Cláudia) = WhatsApp sem link, horário de Cuiabá; worker só da service_role.
+v25=(MIG/'20261211_v25_aviso_reuniao_ia_whatsapp.sql').read_text(encoding='utf-8')
+assert '20261211_v25_aviso_reuniao_ia_whatsapp.sql' in (ROOT/'04-banco-dados/tests/aplicar.mjs').read_text(encoding='utf-8'), 'v25 na lista MIGRACOES'
+assert 'SECURITY DEFINER' not in re.sub(r'--[^\n]*', '', v25), 'v25: nenhuma função SECURITY DEFINER'
+assert re.search(r'REVOKE ALL ON FUNCTION[^;]*public\.crm_notificacoes_retirar\(integer\)[^;]*FROM PUBLIC, anon, authenticated;', v25), 'v25: worker de avisos só da service_role'
+assert not re.search(r'\b(UPDATE|INSERT INTO|DELETE FROM)\s+public\.agenda_advogados', v25), 'v25: não altera a agenda (só o que o worker lê)'
+msg25=(FN/'notificar-reuniao-advogado/mensagem.ts').read_text(encoding='utf-8')
+assert 'agendado_pela_ia' in msg25 and 'America/Cuiaba' in msg25 and 'no horário agendado' in msg25, 'v25: aviso da IA em horário de Cuiabá com instrução de contato'
 srv24=(CLI/'src/lib/outbound-agenda-servidor.ts').read_text(encoding='utf-8')
 assert 'redirect: "error"' in srv24 and 'SERVICE_ROLE' not in srv24 and 'OUTBOUND_WEBHOOK_TOKEN' not in srv24.split('*/', 1)[1], 'rotas da agenda da IA: só repassam à Edge (sem chave de servidor nem token no Next)'
 for rota in ('horarios-disponiveis', 'agendar-reuniao'):
