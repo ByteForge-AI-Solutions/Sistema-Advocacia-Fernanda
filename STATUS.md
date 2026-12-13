@@ -12,12 +12,13 @@ Como usar:
 - Números, commits e situação da fila são **evidência datada** (horário de Brasília). Não substitua um dado mais recente por um mais antigo; o que não foi conferido continua pendente.
 - Nunca registre aqui telefone, CPF/CNPJ, nome de lead, relato de cliente, token, chave ou conteúdo de `.env`.
 
-## Situação atual (12/12/2026)
+## Situação atual (13/12/2026)
 
+- **Prospecção ativa SUSPENSA em produção desde 13/12/2026, 19:25 (horário de Brasília), para todos os perfis, até liberação expressa.** A aba "Prospecção" do CRM está fora do menu e mostra só "Prospecção temporariamente suspensa". As rotas do CRM e do Motor recusam campanhas, importação e template avulso com HTTP 423. A fila do Motor não reserva primeiro contato nem follow-up. Detalhes, controles e o procedimento de reabertura em duas etapas estão na seção "Suspensão da prospecção (13/12/2026)". A aba "Prospecção (CNPJ)" não foi afetada.
 - A implantação do fuso de Brasília e do agendamento pela Cláudia está **publicada** nos dois repositórios (retrato abaixo).
-- A **primeira campanha oficial NÃO está liberada.** A implantação concluída não autoriza importar nem disparar o lote oficial enquanto as pendências 1 e 2 estiverem abertas. As pendências 4 e 5 também precisam ser resolvidas ou aceitas de forma explícita. A pendência 3 foi concluída em 12/12/2026 e a 6 (registros de teste), em 13/12/2026.
-- Fila do Motor na última checagem (12/12/2026, pós-deploy): zero envios e zero reservas. Uma campanha ativa com um único lead, que já tinha respondido, sem pendentes nem follow-ups programados.
-- **Banco do Motor:** estado efetivo e histórico remoto reconciliados. Em 12/12/2026, o reparo foi feito manualmente num terminal interativo, e o histórico agora registra 001, 002, 003 e 004. A validação posterior, somente leitura, confirmou que defaults e funções não mudaram (seção "Reconciliação do histórico do Motor").
+- A **primeira campanha oficial NÃO está liberada.** Além da suspensão acima, a implantação concluída não autoriza importar nem disparar o lote oficial enquanto as pendências 1 e 2 estiverem abertas. As pendências 4 e 5 também precisam ser resolvidas ou aceitas de forma explícita. A pendência 3 foi concluída em 12/12/2026 e a 6 (registros de teste), em 13/12/2026.
+- Fila do Motor na última checagem (13/12/2026, depois da suspensão, somente leitura): 0 campanhas (0 ativas), 0 leads (0 pendentes), 0 reservas de primeiro contato e 0 de follow-up, 0 mensagens e 0 opt-outs. Desde a publicação, todos os ciclos do cron responderam `suspenso` (15 nos 15 minutos conferidos), sem reservar nada.
+- **Banco do Motor:** estado efetivo e histórico remoto reconciliados. Em 12/12/2026, o reparo foi feito manualmente num terminal interativo, e o histórico registrava 001, 002, 003 e 004. Em 13/12/2026, a 005 (suspensão) foi aplicada por `db push`: o histórico agora vai de 001 a 005. A validação posterior, somente leitura, confirmou que defaults e funções não mudaram (seção "Reconciliação do histórico do Motor").
 - **Banco do CRM:** a v25 está efetiva. O CRM não tem schema de histórico de migrações (`supabase_migrations`); as migrações seguem a ordem do `CLAUDE.md`, sem baseline.
 
 ## Pendências abertas antes da primeira campanha oficial
@@ -47,6 +48,7 @@ Como usar:
 
 ## Próximos passos
 
+0. A prospecção continua suspensa. Nada abaixo autoriza reabrir a aba nem liberar os envios. Cada etapa exige o pedido descrito na seção "Suspensão da prospecção (13/12/2026)".
 1. Fechar a pendência 2 com o advogado responsável. Isso define se e como o lote pode ser usado.
 2. Pendência 1, nesta ordem:
    1. conferir no WhatsApp Manager a cota do portfólio e se o número do CRM pertence a ele;
@@ -58,6 +60,97 @@ Como usar:
 5. Só então planejar a importação do lote oficial: uma campanha, volume dentro da cota conferida e acompanhamento da fila.
 
 As pendências 3 (histórico do Motor, 12/12/2026) e 6 (registros de teste, 13/12/2026) foram concluídas e saíram desta lista. A primeira campanha oficial continua bloqueada pelas pendências 1, 2, 4 e 5.
+
+## Suspensão da prospecção (13/12/2026)
+
+**Situação: publicada e validada em produção.** A aba e os envios estão suspensos. Nenhuma reativação foi executada.
+
+### Controles (independentes)
+
+| Controle | Onde | Valor publicado | O que trava | Trocar exige |
+|---|---|---|---|---|
+| **Aba** | CRM, variável `NEXT_PUBLIC_PROSPECCAO_OUTBOUND_ABA` na Vercel (lida só por `src/lib/prospeccao-controle.ts`) | **ausente = `suspensa`** (qualquer valor fora de `somente_leitura`/`liberada` também vale `suspensa`) | Menu, página e as 6 rotas `/api/outbound` da prospecção (423 antes de conferir a sessão ou chamar o Motor) | Mudar a variável **e fazer novo deploy** (redeploy) do CRM: ela é fixada no build |
+| **Operações** | Motor, `controle_prospeccao.operacoes_liberadas` (migração 005) | `false` | `POST /campanhas` e `PATCH /campanhas` (criar, ativar, pausar, concluir, limites) e `POST /importar-lote`: 423 `operacoes_suspensas` | Um `update` SQL no banco do Motor (**sem deploy**) |
+| **Envios** | Motor, `controle_prospeccao.envios_liberados` (migração 005) | `false` | Primeiro contato e follow-up (`processar-fila-disparo` e as funções `claim_lote_disparo`/`claim_followups_cadencia`, nas duas camadas) e `POST /templates/enviar`: 423 `envios_suspensos` | Um `update` SQL no banco do Motor (**sem deploy**) |
+
+- Falha fechada: no Motor, linha ausente ou erro de leitura valem suspenso. No CRM, variável ausente vale `suspensa`.
+- Não há botão de reativação em nenhum painel. A tabela do Motor só é acessível à `service_role` (RLS sem policies).
+- **Preservados e conferidos:** webhook da Meta, Cláudia e handoff ao CRM (`webhook-whatsapp-meta` não mudou, segue na v10), opt-out, `/responder` (resposta humana dentro da janela de 24 h), leituras do Motor, agenda da Cláudia (`/api/outbound/horarios-disponiveis` e `/agendar-reuniao` sem a trava), `receber-lead-outbound`, fichas, agenda e `notificar-reuniao-advogado`. Nada mudou no banco do CRM.
+- Código, dados e histórico preservados: a tela foi movida para `tela-prospeccao-outbound.tsx`, intacta, e só é carregada fora do modo suspenso.
+
+### O que foi publicado
+
+| Componente | Detalhe |
+|---|---|
+| Motor, GitHub | `main` `47c93da` → `0caed57` (fast-forward; branch `feat/congelar-prospeccao`) |
+| Motor, banco (`xpnuasaurjbtjkmhjkfa`) | `db push` com dry-run antes: só a `005_suspensao_prospeccao.sql`. Histórico 001–005 |
+| Motor, Edge Functions | `processar-fila-disparo` v7 e `api-crm-bridge` v10 (`--no-verify-jwt`, como antes). `webhook-whatsapp-meta` não foi publicado de novo. O painel do Motor (Vercel) não mudou e não foi publicado |
+| CRM, GitHub | `main` `8827d4b` → `132b069` (fast-forward; branch `feat/congelar-prospeccao`) |
+| CRM, Vercel | Deploy de produção automático, Ready às 19:25 de 13/12/2026, sem a variável da aba |
+| CRM, Supabase | Nada (nem migração nem Edge Function) |
+
+**Regra de reaplicação:** a 005 redefine as duas funções de reserva (cópias literais da 004 mais a trava). **Se a 004 (ou a 001/002) for reaplicada, reaplique a 005 depois.** Reaplicar a 005 não muda os valores já gravados em `controle_prospeccao`.
+
+### Validação em produção (13/12/2026, sem possibilidade de envio real)
+
+As chamadas foram feitas **sem credencial**: mesmo se a trava falhasse, a autenticação recusaria antes de gravar ou chamar a Meta.
+- **Motor, `api-crm-bridge`:** `POST /campanhas`, `PATCH /campanhas` e `POST /importar-lote` → 423 `operacoes_suspensas`; `POST /templates/enviar` → 423 `envios_suspensos`. As leituras (`/resumo`, `/templates`) seguiram para a autenticação (401 sem chave), como esperado.
+- **Motor, fila:** chamada direta sem token → 401. As respostas do próprio cron (`net._http_response`, só o resumo de contagens) mostram `{"suspenso":true,"codigo":"envios_suspensos","reservados":0,...}` em todos os ciclos desde a publicação.
+- **Motor, banco (somente leitura):** controle com operações e envios `false`; RLS ligado, sem acesso para `anon`/`authenticated`; as duas funções com a trava, `SECURITY DEFINER`, `search_path=""` e EXECUTE só para `service_role`. Contagens: 0 campanhas, 0 leads, 0 reservas, 0 mensagens, 0 opt-outs. Antes da suspensão já eram 0, então a fila vazia sozinha não comprova nada: a comprovação vem das respostas 423, do resumo `suspenso` do cron e da trava nas funções.
+- **CRM:** as 7 chamadas às rotas da prospecção (resumo, catálogo, histórico, criar, ativar ou alterar campanha, importar, template avulso) → 423 `prospeccao_suspensa`, antes da sessão; vale para qualquer perfil e para a aba que já estava aberta. A página publicada carrega só o aviso, nenhum pedaço com formulário. No menu publicado, o item depende de `abaNoMenu(modoAbaProspeccao())`, que dá `suspensa` sem a variável.
+- **Não conferido em produção:** login real de advogado e de sócio (o 423 vem antes da sessão, e os dois perfis foram testados localmente). Meta, n8n e Google seguem sem teste real.
+
+### Testes locais (dados sintéticos, sem rede)
+
+| Suíte | Resultado |
+|---|---|
+| Motor `npm test` | 15 arquivos, 238/238 (27 novos: `tests/suspensao-prospeccao.test.ts` e `tests/sql/suspensao.test.ts`) |
+| Motor `typecheck`, `lint`, `check:functions` (deno check das 3 funções) | sem erros |
+| CRM `tests/prospeccao-suspensa.test.mjs` (handlers reais das rotas, `fetch` simulado) | 11/11 |
+| CRM `tsc --noEmit`, `lint`, `build` | sem erros |
+| CRM `check_integration.py` numa cópia sem `.env*` | APROVADO: 173 testes Edge/CSV e 582/582 RLS |
+
+O que foi coberto:
+- **Perfis:** sócio, advogado e sem sessão.
+- **Acesso:** URL direta e aba já aberta.
+- **API do CRM e do Motor:** chamadas diretas, cadastro de campanha, ativação e retomada, importação de leads e template avulso.
+- **Fila:** primeiros contatos e follow-ups, com controle ausente ou ilegível (falha fechada).
+- **Reabertura simulada:** em `somente_leitura`, as consultas passam e todas as escritas recebem 423; com a aba `liberada` e o Motor travado, o Motor recusa e a tela mostra a mensagem.
+- **Liberação parcial:** só as operações liberadas não libera o template avulso.
+- **Fluxos preservados:** webhook com handoff e opt-out, `/responder` dentro da janela, agenda da Cláudia e o RLS inteiro.
+
+### Etapa futura 1: reabrir a aba só para revisão (exige pedido expresso)
+
+Não mexe no Motor. Operações e envios continuam travados lá, e a aba nunca inicia campanha, retoma fila ou dispara follow-up.
+
+1. Vercel → projeto `sistema-advocacia-fernanda` → Settings → Environment Variables → em **Production**, criar `NEXT_PUBLIC_PROSPECCAO_OUTBOUND_ABA` = `somente_leitura`.
+2. **Novo deploy obrigatório:** Deployments → último de produção → Redeploy (sem cache de build), ou um novo push na `main`.
+3. Validar, sem credencial: `POST /api/outbound/importar-lote`, `/campanhas` e `/templates/enviar` → 423 `prospeccao_somente_leitura`; `GET /api/outbound/resumo` sem sessão → 401 (agora chega à autenticação).
+4. Validar com a sessão de um sócio: o item "Prospecção" volta ao menu e a página mostra métricas e campanhas com o aviso "Modo somente leitura", sem formulários nem botões de iniciar, pausar ou concluir.
+5. Conferir no Motor (somente leitura) que `controle_prospeccao` continua com operações e envios `false`.
+
+Para suspender de novo: apagar a variável (ou pôr `suspensa`) e fazer um novo deploy.
+
+### Etapa futura 2: liberar operações e envios (exige autorização expressa e separada do Davi)
+
+Liberar só o que o Davi definir. As duas travas do Motor são independentes.
+1. **Antes:** conferir no Motor (somente leitura) as campanhas `ativa`, os leads `pendente` e as reservas.
+   - Liberar os envios faz o cron do minuto seguinte disparar para toda campanha ativa dentro da janela, inclusive follow-ups vencidos.
+   - Pausar antes o que não deve sair.
+   - Também conferir as pendências 1 e 2.
+2. **Operações** (criar e importar sem enviar), no banco do Motor, com a confirmação da CLI (sem deploy):
+   ```sql
+   update public.controle_prospeccao set operacoes_liberadas = true, motivo = 'Liberação autorizada pelo Davi em <data>', atualizado_por = 'autorizacao_davi_<data>', atualizado_em = now() where id = 1;
+   ```
+3. **Envios** (primeiro contato, follow-up e template avulso), só se autorizados (sem deploy):
+   ```sql
+   update public.controle_prospeccao set envios_liberados = true, motivo = 'Envios autorizados pelo Davi em <data>', atualizado_por = 'autorizacao_davi_<data>', atualizado_em = now() where id = 1;
+   ```
+   Executar com `npx --yes supabase@3.6.0 db query --remote=xpnuasaurjbtjkmhjkfa -f <arquivo>.sql`, com a confirmação de escrita.
+4. **Aba com escrita:** na Vercel, `NEXT_PUBLIC_PROSPECCAO_OUTBOUND_ABA` = `liberada` e **novo deploy obrigatório**. Com a aba `liberada` e o Motor travado, as escritas recebem 423 do Motor (a tela mostra "Prospecção suspensa no Motor…").
+5. Validar com contagens no Motor (somente leitura) e acompanhar as respostas do cron (`net._http_response`) nos primeiros ciclos.
+
+**Para suspender de novo a qualquer momento:** pôr os dois campos em `false` no Motor (efeito no ciclo seguinte do cron e na chamada seguinte da API, sem deploy) e, se for o caso, voltar a aba para `suspensa` com um novo deploy.
 
 ## Plano da pendência 1: cota compartilhada do portfólio Meta (preparado em 12/12/2026, não implementado)
 
@@ -373,3 +466,4 @@ Retrato reportado na publicação (horário de Brasília):
 | 12/12/2026 | Motor | Reparo do histórico 003/004 feito manualmente num terminal interativo (`xpnuasaurjbtjkmhjkfa`). Validação somente leitura do operador e conferência independente: histórico 001–004; defaults, definições e permissões das funções inalterados | **Concluído e validado em produção.** Pendência 3 fechada; campanha oficial continua bloqueada. `STATUS.md` atualizado localmente, sem commit |
 | 12/12/2026 | Motor | Plano técnico da pendência 1 (cota compartilhada do portfólio Meta): inspeção do código e dos testes, mapa de envios, regra da Meta, desenho da migração 005, arquivos e testes | **Só preparado.** Nada implementado nem aplicado; pendência 1 aberta; campanha oficial bloqueada. Documentação commitada localmente (sem push), com os três pontos a fechar no desenho: outros números do portfólio, órfãs por envio específico, contagem preventiva x regra da Meta |
 | 13/12/2026 | CRM e Motor | Limpeza autorizada dos registros de teste (pendência 6): reconferência somente leitura sem divergência, scripts transacionais por banco testados localmente (4 cenários cada) e simulações locais dos fluxos (Motor 211/211, RLS 582/582, `check_integration.py` aprovado) | **Concluída e validada em produção** (simulação e execução por banco, `LIMPEZA_OK`, reconferência somente leitura com escopo zerado). Pendência 6 fechada. Campanha oficial continua bloqueada (pendências 1, 2, 4 e 5). `STATUS.md` atualizado localmente, sem commit |
+| 13/12/2026 | CRM e Motor | Suspensão temporária da prospecção ativa: aba fora do menu e com aviso, rotas do CRM e do Motor com 423, fila sem reservas (migração 005), controles independentes de aba, operações e envios, procedimento de reabertura em duas etapas. Testes: Motor 238/238 + typecheck/lint/deno check; CRM 11/11 novos, tsc/lint/build e `check_integration.py` aprovado (173 + 582/582) | **Publicado e validado em produção**: Motor `0caed57` (`main`; 005 aplicada; `processar-fila-disparo` v7 e `api-crm-bridge` v10), CRM `132b069` (`main`; Vercel Ready às 19:25). Aba e envios suspensos; nenhuma reativação executada |
