@@ -15,7 +15,7 @@ Como usar:
 ## Situação atual (12/12/2026)
 
 - A implantação do fuso de Brasília e do agendamento pela Cláudia está **publicada** nos dois repositórios (retrato abaixo).
-- A **primeira campanha oficial NÃO está liberada.** A implantação concluída não autoriza importar nem disparar o lote oficial enquanto as pendências 1, 2 e 6 estiverem abertas. As pendências 4 e 5 também precisam ser resolvidas ou aceitas de forma explícita. A pendência 3 foi concluída em 12/12/2026.
+- A **primeira campanha oficial NÃO está liberada.** A implantação concluída não autoriza importar nem disparar o lote oficial enquanto as pendências 1 e 2 estiverem abertas. As pendências 4 e 5 também precisam ser resolvidas ou aceitas de forma explícita. A pendência 3 foi concluída em 12/12/2026 e a 6 (registros de teste), em 13/12/2026.
 - Fila do Motor na última checagem (12/12/2026, pós-deploy): zero envios e zero reservas. Uma campanha ativa com um único lead, que já tinha respondido, sem pendentes nem follow-ups programados.
 - **Banco do Motor:** estado efetivo e histórico remoto reconciliados. Em 12/12/2026, o reparo foi feito manualmente num terminal interativo, e o histórico agora registra 001, 002, 003 e 004. A validação posterior, somente leitura, confirmou que defaults e funções não mudaram (seção "Reconciliação do histórico do Motor").
 - **Banco do CRM:** a v25 está efetiva. O CRM não tem schema de histórico de migrações (`supabase_migrations`); as migrações seguem a ordem do `CLAUDE.md`, sem baseline.
@@ -42,8 +42,7 @@ Como usar:
    - decidir quais advogados ligam o Google Calendar, cadastrar as contas e validar o worker do n8n e a sincronização real de ponta a ponta;
    - confirmar com o escritório se a grade única, com atendimento no fim de semana, é o atendimento pretendido para a Cláudia. Segundo o relato anterior, os horários de fim de semana são de Caio Pereira Melo, o que não foi reconferido. Os demais advogados ficam sem horários a oferecer.
 5. **Arquivo protegido.** O hash de `03-crm-frontend/src/components/agenda/reuniao-modal.tsx` foi renovado em `01-agentes-ia/tests/check_integration.py` na v26 (11/12/2026). Falta confirmar se a equipe do bot foi avisada.
-6. **Registros de teste: resíduos aguardando aprovação.** A auditoria de 12/12/2026 encontrou resíduos do teste do Victor (fixture local `Teste_Victor_1Lead.csv`) que ainda precisam de limpeza. Eles não foram reconferidos nesta entrega, porque isso exigiria ler dados identificáveis.
-   - Antes de importar o primeiro lote, listar os registros exatos nos dois Supabases e pedir aprovação específica para a limpeza.
+6. ~~**Registros de teste.**~~ **CONCLUÍDA em 13/12/2026.** A limpeza autorizada foi executada nos dois bancos, uma transação por banco, e validada em modo somente leitura. Detalhes na seção "Limpeza dos registros de teste (13/12/2026)".
    - Nomes, telefones e identificadores desses registros não entram neste arquivo nem nos CLAUDE.md.
 
 ## Próximos passos
@@ -56,10 +55,9 @@ Como usar:
    4. só com autorização específica, aplicar em produção e configurar a cota conferida.
 3. Definir a grade de cada advogado e as contas do Google Calendar, e validar o worker do n8n (pendência 4).
 4. Confirmar o aviso à equipe do bot (pendência 5).
-5. Listar os resíduos do teste do Victor e, com aprovação específica, limpá-los (pendência 6).
-6. Só então planejar a importação do lote oficial: uma campanha, volume dentro da cota conferida e acompanhamento da fila.
+5. Só então planejar a importação do lote oficial: uma campanha, volume dentro da cota conferida e acompanhamento da fila.
 
-A pendência 3 (histórico do Motor) foi concluída em 12/12/2026 e saiu desta lista. A primeira campanha oficial continua bloqueada pelas pendências 1, 2, 4, 5 e 6.
+As pendências 3 (histórico do Motor, 12/12/2026) e 6 (registros de teste, 13/12/2026) foram concluídas e saíram desta lista. A primeira campanha oficial continua bloqueada pelas pendências 1, 2, 4 e 5.
 
 ## Plano da pendência 1: cota compartilhada do portfólio Meta (preparado em 12/12/2026, não implementado)
 
@@ -229,6 +227,104 @@ $S db query $R --read-only "select p.proname, pg_get_function_identity_arguments
 
 Se algum valor divergir, não tente corrigir pela CLI. Registre a divergência aqui e reavalie.
 
+## Limpeza dos registros de teste (13/12/2026)
+
+**Situação: concluída e validada em produção.** Pela CLI, com `--yes` depois de liberado pelo operador, foram executados em cada banco uma simulação (sempre com ROLLBACK) e a transação real. Os quatro retornos usaram REPEATABLE READ. As simulações deram `SIMULACAO_OK` e as execuções deram `LIMPEZA_OK`, com exatamente as contagens da tabela abaixo, nenhuma linha fora do escopo alterada e 0 nas tabelas sem item no inventário: cadastro, conversões, follow-ups, submissões, tarefas, checklists, notas internas, documentos, contratos, prazos, fila do Google, origens, atribuição pendente, erros, revisões e opt-outs.
+
+**Reconferência somente leitura depois dos commits:**
+- todo o escopo está zerado nas 16 tabelas da tabela abaixo;
+- nenhuma memória de conversa ficou órfã;
+- nenhuma reunião apagada entrou na fila do Google;
+- no Motor, há 0 campanhas ativas e 0 leads pendentes ou em processamento.
+
+Restam no CRM 3 fichas, 1 tarefa, 6 comentários, 0 checklists e 0 atendimentos receptivos, todos preservados (hash idêntico antes e depois). O Motor ficou sem campanhas e sem leads. A tabela de opt-outs continua igual (0 linhas antes e depois).
+
+Primeira tentativa (registro): a CLI em modo agente recusou a escrita sem `--yes` ("Nothing was changed"). A primeira tentativa com `--yes` foi bloqueada pela permissão do agente até a liberação do operador.
+
+### Escopo autorizado e removido (só contagens)
+
+| Banco | Tabela | Linhas |
+|---|---|---|
+| CRM | `fichas_clientes` | 4 (identidade conferida por hash, sem imprimir os dados) |
+| CRM | `crm_atribuicao_leads` | 3 |
+| CRM | `crm_kanban_comentarios` | 1 (0 tarefas e 0 checklists vinculados) |
+| CRM | `agenda_advogados` | 2 |
+| CRM | `crm_notificacoes_reuniao` | 2 |
+| CRM | `crm_outbound_agendamentos` | 1 |
+| CRM | `crm_outbound_leads` | 2 |
+| CRM | `crm_outbound_mensagens` | 12 |
+| CRM | `dfu_atendimentos` | 2 |
+| CRM | `conversas_memoria` | 2 |
+| CRM | `dfu_mensagens` | 18 |
+| CRM | `dfu_outbox` | 9 |
+| CRM | `crm_outbound_campanhas` | 1 |
+| Motor | `campanhas` | 1 (a campanha de teste de agendamento) |
+| Motor | `leads_outbound` | 1 |
+| Motor | `mensagens_inbox` | 8 |
+
+### Reconferência somente leitura em produção (13/12/2026): sem divergência
+
+**CRM:**
+- Fora do inventário, nenhum filho das 4 fichas: cadastro, conversões, follow-ups, submissões, tarefas, checklists, documentos, contratos, prazos e anexos no Storage.
+- As 2 reuniões estão `confirmado`, sem evento Google, sem conta Google ativa e sem item na fila do Google. Os 2 avisos estão `enviado`.
+- Os 2 atendimentos não têm processamento em andamento nem horários vigentes, e o telefone de cada um não aparece em outra ficha.
+  - Um deles tem mensagem não processada, mas está `agendado` e por isso não é elegível para a recuperação de pendentes do n8n.
+  - O outro está em andamento, sem mensagem pendente.
+- No outbox, 8 itens estão `ENVIADO` e 1 está `AMBIGUO`, tentado há cerca de 76 h e sem envio associado. Nenhum está `PENDENTE`.
+- Um dos `crm_outbound_leads` aponta para um lead do Motor que já não existe. Não há vínculo compartilhado.
+
+**Motor:**
+- A campanha está `ativa`, mas tem só o lead autorizado. Esse lead está respondido, com a cadência encerrada por resposta e sem reserva de envio ou de cadência.
+- As 8 mensagens são todas as da campanha e do lead.
+- Nenhum opt-out está ligado ao lead.
+- FKs: `leads_outbound` e `mensagens_inbox` caem em cascata a partir da campanha. O gatilho de contadores só atualiza a própria campanha.
+
+### Scripts
+
+Ficam fora do repositório, no scratchpad temporário da sessão, e precisam ser regenerados se esse arquivo for limpo. São um por banco, cada um num bloco único em REPEATABLE READ. A execução segue estes passos:
+1. bloqueia os registros-pai (`FOR UPDATE`);
+2. reconfere tudo o que está acima;
+3. guarda dentro da transação as chaves do receptivo, que nunca são impressas;
+4. fotografa as tabelas afetadas, cascatas e tabelas sem FK (total, linhas do escopo e hash das demais linhas);
+5. apaga na ordem das FKs, conferindo a contagem exata de cada DELETE;
+6. fotografa de novo e exige:
+   - escopo zerado;
+   - total igual ao de antes menos o autorizado;
+   - todas as demais linhas idênticas: fichas, cards, tarefas, comentários, checklists, atendimentos, opt-outs, documentos e fila do Google.
+
+Qualquer divergência desfaz tudo e devolve só o motivo, sem dados. O modo simulação sempre termina em ROLLBACK.
+
+### Testes locais dos scripts (PGlite, dados sintéticos, schema e migrações reais)
+
+| Cenário | CRM | Motor |
+|---|---|---|
+| Simulação: nada muda | OK | OK |
+| Dependência fora do inventário (checklist na ficha / outro lead na campanha) interrompe | OK | OK |
+| Trabalho em andamento (aviso pendente / follow-up reservado) interrompe | OK | OK |
+| Execução remove exatamente o escopo e preserva o "cliente real" sintético | OK | OK |
+
+Esses testes pegaram e corrigiram um erro do script: nas tabelas sem chave de escopo, a montagem do filtro gerava SQL inválido.
+
+### Simulações locais dos fluxos (13/12/2026, sem rede, integrações simuladas)
+
+| Suíte | Resultado |
+|---|---|
+| Motor `npm test` (vitest, inclui os testes SQL em PGlite) | 13 arquivos, 211/211 |
+| CRM, teste de RLS (`04-banco-dados/tests`) | 582/582 |
+| CRM, `check_integration.py` numa cópia sem `.env*` | APROVADO, 162 testes Edge/CSV, 582/582 RLS |
+
+**Cobertura por fluxo:**
+- **Fila:** reserva da fila de disparo, limites, janela e blacklist no Motor (`fila-disparo`, `janela-disparo` e SQL); fila do CRM (ordenação e filas do RLS).
+- **Atendimento:** compatibilidade com o bot DFU V2 e o fluxo do n8n como `service_role` (RLS 8d); ligação do atendimento à ficha do formulário; webhooks do Motor.
+- **Kanban:** RLS 8m e 8n (mover card, checklist, histórico, isolamento, escrita só por quem edita) e `kanban.test.mjs`.
+- **Agendamento:** RLS 8q (reunião marcada pela IA, com agenda, aviso e fila do Google), `outbound-agenda.test.ts` e `agenda-crm.test.ts` do Motor.
+- **Conflito de horário:** horário ocupado ou fora da grade (RLS 8h e 8q; resposta 409 da agenda).
+- **Bloqueio de duplicidade:** reunião idempotente (`duplicado`/200), reenvio do Motor sem ficha nem mensagem duplicada, aviso com chave única.
+- **Confirmação no horário de Brasília:** `outbound-agenda` (saída `-03:00` e "horário de Brasília"), `agenda-brasilia.test.mjs` (aparelho em Cuiabá) e janela de disparo do Motor.
+- **Notificação ao advogado:** RLS 8h (worker, remarcação, reenvio, sem aviso para ficha sem responsável), aviso com empresa/tipo e token mínimo.
+
+**Sem cobertura:** ponta a ponta real com n8n, Meta (entrega de template e janela de 24 h), Google Calendar (zero contas ativas) e Edge Functions no runtime Deno publicado. Também sem cobertura: o cron real de recuperação de pendentes e a entrega real do aviso no WhatsApp do advogado. O build Next não foi executado, porque nenhum código mudou.
+
 ## Conferência local de 12/12/2026
 
 Feita só nos arquivos locais, sem acesso a Supabase, Vercel, Meta ou GitHub e sem `git fetch`.
@@ -276,3 +372,4 @@ Retrato reportado na publicação (horário de Brasília):
 | 12/12/2026 | Motor | Reparo do histórico 003/004 autorizado. Reconfirmação somente leitura sem divergência. Tentativa sem `--yes` recusada pela CLI em modo agente ("Nothing was changed"), com estado conferido idêntico depois | **Não executado.** Falta rodar num terminal interativo e fazer a validação posterior |
 | 12/12/2026 | Motor | Reparo do histórico 003/004 feito manualmente num terminal interativo (`xpnuasaurjbtjkmhjkfa`). Validação somente leitura do operador e conferência independente: histórico 001–004; defaults, definições e permissões das funções inalterados | **Concluído e validado em produção.** Pendência 3 fechada; campanha oficial continua bloqueada. `STATUS.md` atualizado localmente, sem commit |
 | 12/12/2026 | Motor | Plano técnico da pendência 1 (cota compartilhada do portfólio Meta): inspeção do código e dos testes, mapa de envios, regra da Meta, desenho da migração 005, arquivos e testes | **Só preparado.** Nada implementado nem aplicado; pendência 1 aberta; campanha oficial bloqueada. Documentação commitada localmente (sem push), com os três pontos a fechar no desenho: outros números do portfólio, órfãs por envio específico, contagem preventiva x regra da Meta |
+| 13/12/2026 | CRM e Motor | Limpeza autorizada dos registros de teste (pendência 6): reconferência somente leitura sem divergência, scripts transacionais por banco testados localmente (4 cenários cada) e simulações locais dos fluxos (Motor 211/211, RLS 582/582, `check_integration.py` aprovado) | **Concluída e validada em produção** (simulação e execução por banco, `LIMPEZA_OK`, reconferência somente leitura com escopo zerado). Pendência 6 fechada. Campanha oficial continua bloqueada (pendências 1, 2, 4 e 5). `STATUS.md` atualizado localmente, sem commit |
