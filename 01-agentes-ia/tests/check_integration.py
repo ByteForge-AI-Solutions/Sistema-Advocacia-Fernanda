@@ -257,7 +257,9 @@ for f in [CLI/'next.config.ts', *(CLI/'src').rglob('*.ts'), *(CLI/'src').rglob('
     t=f.read_text(encoding='utf-8',errors='ignore')
     assert not re.search(r'sb_secret_|eyJ[A-Za-z0-9_-]{10,}\.eyJ',t), f'possível chave/JWT embutido em {f.name}'
     for var in re.findall(r'process\.env\.(NEXT_PUBLIC_[A-Z_]+)',t):
-        assert var in ('NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY'), f'variável pública inesperada {var} em {f.name}'
+        # 13/12/2026: NEXT_PUBLIC_PROSPECCAO_OUTBOUND_ABA é só o modo da aba (suspensa/somente_leitura/liberada), sem segredo.
+        assert var in ('NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','NEXT_PUBLIC_PROSPECCAO_OUTBOUND_ABA'), f'variável pública inesperada {var} em {f.name}'
+        assert var != 'NEXT_PUBLIC_PROSPECCAO_OUTBOUND_ABA' or f.name == 'prospeccao-controle.ts', f'modo da aba lido fora de prospeccao-controle.ts ({f.name})'
 # 6) Cabeçalhos HTTP completos.
 for h in ('Referrer-Policy','Permissions-Policy','Cross-Origin-Opener-Policy'):
     assert h in cfg, f'cabeçalho {h} ausente no next.config'
@@ -353,7 +355,9 @@ if shutil.which('node'):
                  # v24/v26: agenda da IA da prospecção (horário de Brasília, contrato, token, RPCs e workers).
                  str(FN/'outbound-agenda/outbound-agenda.test.ts'),
                  # v26: agenda do CRM no horário de Brasília, com o aparelho em outro fuso.
-                 str(CLI/'tests/agenda-brasilia.test.mjs')]
+                 str(CLI/'tests/agenda-brasilia.test.mjs'),
+                 # 13/12/2026: suspensão da aba Prospecção (rotas reais com fetch simulado, menu e página).
+                 str(CLI/'tests/prospeccao-suspensa.test.mjs')]
     r=subprocess.run(['node','--test',*testes_node],capture_output=True,text=True,encoding='utf-8',timeout=300)
     assert r.returncode==0, 'testes das Edge Functions/CSV falharam:\n'+r.stdout[-2000:]+r.stderr[-1000:]
     edge_msg=[l for l in r.stdout.splitlines() if l.startswith('ℹ pass')]
@@ -743,7 +747,23 @@ for rota in ('resumo', 'campanhas', 'importar-lote', 'templates', 'templates/env
     t_r=(CLI/f'src/app/api/outbound/{rota}/route.ts').read_text(encoding='utf-8')
     assert t_r.count('await autenticar(req)') == t_r.count('export async function'), f'/api/outbound/{rota}: toda rota confere a sessão'
 assert '"/painel/prospeccao/outbound"' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8')
-assert 'podeUsarOutbound(perfil?.cargo)' in (CLI/'src/app/painel/prospeccao/outbound/page.tsx').read_text(encoding='utf-8')
+# 13/12/2026: a tela foi para tela-prospeccao-outbound.tsx (carregada só fora do modo suspenso); o cargo continua conferido nela.
+assert 'podeUsarOutbound(perfil?.cargo)' in (CLI/'src/components/prospeccao-outbound/tela-prospeccao-outbound.tsx').read_text(encoding='utf-8')
+
+# 13/12/2026: suspensão da aba Prospecção (Motor Outbound). Sem a variável, a aba fica suspensa (falha fechada);
+# toda rota da prospecção trava antes da sessão; a agenda da Cláudia (receptivo) nunca é travada aqui.
+ctl=(CLI/'src/lib/prospeccao-controle.ts').read_text(encoding='utf-8')
+assert 'lerModoAba(process.env.NEXT_PUBLIC_PROSPECCAO_OUTBOUND_ABA)' in ctl and ': "suspensa"' in ctl, 'aba da prospecção: padrão suspensa'
+assert 'import' not in ctl.split('*/', 1)[1].split('export', 1)[0], 'prospeccao-controle.ts deve ser puro (testável no Node)'
+for rota in ('resumo', 'templates', 'historico', 'campanhas', 'importar-lote', 'templates/enviar'):
+    t_r=(CLI/f'src/app/api/outbound/{rota}/route.ts').read_text(encoding='utf-8')
+    for f_r in t_r.split('export async function')[1:]:
+        assert 'exigirProspeccao(' in f_r and f_r.index('exigirProspeccao(') < f_r.index('await autenticar(req)'), f'/api/outbound/{rota}: trava da prospecção antes da sessão'
+for rota in ('horarios-disponiveis', 'agendar-reuniao'):
+    assert 'exigirProspeccao' not in (CLI/f'src/app/api/outbound/{rota}/route.ts').read_text(encoding='utf-8'), f'/api/outbound/{rota}: agenda da Cláudia não é travada'
+pag=(CLI/'src/app/painel/prospeccao/outbound/page.tsx').read_text(encoding='utf-8')
+assert 'MODO === "suspensa"' in pag and 'nova-campanha-form' not in pag and 'importar-planilha' not in pag, 'página suspensa sem formulários'
+assert 'abaNoMenu(modoAbaProspeccao())' in (CLI/'src/components/painel/sidebar.tsx').read_text(encoding='utf-8'), 'menu: Prospecção só fora do modo suspenso'
 
 # v23: conversa completa com a IA (Cláudia), catálogo de templates e envio individual. Sem SECURITY DEFINER;
 # histórico e resumo só leitura pela visibilidade da ficha; envio individual estrito e com "Não contatar".

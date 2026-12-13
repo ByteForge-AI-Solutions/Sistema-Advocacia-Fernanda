@@ -1,5 +1,5 @@
 import { normalizarTelefoneE164, resumirHistoricoMotor } from "@/lib/outbound-regras";
-import { ErroRota, autenticar, chamarMotorJson, respostaErro, respostaJson } from "@/lib/outbound-servidor";
+import { ErroRota, autenticar, chamarMotorJson, exigirProspeccao, respostaErro, respostaJson } from "@/lib/outbound-servidor";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -10,6 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export async function GET(req: Request) {
   try {
+    exigirProspeccao("leitura");
     await autenticar(req);
     const p = new URL(req.url).searchParams;
     const chaves = [...new Set(p.keys())];

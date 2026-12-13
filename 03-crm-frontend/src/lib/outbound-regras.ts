@@ -180,6 +180,11 @@ const MENSAGENS_ERRO: Record<string, string> = {
   lead_nao_encontrado: "Este telefone não é lead de nenhuma campanha do Motor.",
   limite_envios: "Muitos envios individuais em pouco tempo. Aguarde alguns minutos.",
   crm_indisponivel: "Não foi possível conferir o \"Não contatar\" no CRM. Tente de novo.",
+  // Suspensão da prospecção: aba no CRM (prospeccao-controle.ts) e trava do Motor (migração 005).
+  prospeccao_suspensa: "Prospecção temporariamente suspensa.",
+  prospeccao_somente_leitura: "Prospecção em modo somente leitura: cadastro, importação, alterações de campanha e envios estão bloqueados.",
+  operacoes_suspensas: "Prospecção suspensa no Motor: campanhas e importação de leads estão bloqueadas.",
+  envios_suspensos: "Prospecção suspensa no Motor: envios de template estão bloqueados.",
 };
 
 export interface CorpoErro {

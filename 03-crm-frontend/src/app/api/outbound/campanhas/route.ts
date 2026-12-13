@@ -1,6 +1,6 @@
 import { comJanelaPadrao, ehTipoCasoOutbound } from "@/lib/outbound-regras";
 import {
-  ErroRota, apenas, autenticar, chamarMotor, chamarMotorJson, gravarTipoCasoCampanha, lerCorpo, respostaErro, respostaJson, tokenDe,
+  ErroRota, apenas, autenticar, chamarMotor, chamarMotorJson, exigirProspeccao, gravarTipoCasoCampanha, lerCorpo, respostaErro, respostaJson, tokenDe,
 } from "@/lib/outbound-servidor";
 
 // Chaves aceitas pelo Motor (novaCampanhaSchema / atualizarCampanhaSchema). O Motor valida tipos e
@@ -19,6 +19,7 @@ const ATUALIZAR = ["id", "acao", "limite_diario", "lote_por_minuto"] as const;
  */
 export async function POST(req: Request) {
   try {
+    exigirProspeccao("escrita");
     await autenticar(req);
     const corpo = await lerCorpo(req);
     const tipo = corpo.tipo_caso;
@@ -40,6 +41,7 @@ export async function POST(req: Request) {
 /** Inicia, pausa ou conclui a campanha (PATCH /campanhas). */
 export async function PATCH(req: Request) {
   try {
+    exigirProspeccao("escrita");
     await autenticar(req);
     return await chamarMotor("PATCH", "/campanhas", apenas(await lerCorpo(req), ATUALIZAR));
   } catch (e) {

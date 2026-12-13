@@ -1,5 +1,5 @@
 import { MAX_LEADS_POR_LOTE, injetarTipoCaso, type TipoCasoOutbound } from "@/lib/outbound-regras";
-import { ErroRota, apenas, autenticar, chamarMotor, lerCorpo, respostaErro, tiposCasoDasCampanhas, tokenDe } from "@/lib/outbound-servidor";
+import { ErroRota, apenas, autenticar, chamarMotor, exigirProspeccao, lerCorpo, respostaErro, tiposCasoDasCampanhas, tokenDe } from "@/lib/outbound-servidor";
 
 const CHAVES_LEAD = ["nome", "telefone", "empresa", "segmento", "dados_extras"] as const;
 
@@ -10,6 +10,7 @@ const CHAVES_LEAD = ["nome", "telefone", "empresa", "segmento", "dados_extras"] 
  */
 export async function POST(req: Request) {
   try {
+    exigirProspeccao("escrita");
     await autenticar(req);
     const corpo = await lerCorpo(req);
     const leads = corpo.leads;

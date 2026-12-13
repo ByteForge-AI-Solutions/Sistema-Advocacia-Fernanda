@@ -27,8 +27,10 @@ function Barra({ valor, total }: { valor: number; total: number }) {
 }
 
 /** Acompanhamento: status, funil de envio (enviados → entregues → lidos → respostas) e ações. */
-export function TabelaCampanhas({ campanhas, emAndamento, onAcao }: {
+export function TabelaCampanhas({ campanhas, emAndamento, onAcao, somenteLeitura = false }: {
   campanhas: CampanhaOutbound[];
+  /** Aba em modo somente leitura (prospeccao-controle.ts): sem botões de iniciar, pausar ou concluir. */
+  somenteLeitura?: boolean;
   emAndamento: string | null; // id da campanha com ação em curso
   onAcao: (c: CampanhaOutbound, acao: AcaoCampanha) => void;
 }) {
@@ -91,7 +93,7 @@ export function TabelaCampanhas({ campanhas, emAndamento, onAcao }: {
               <td data-label="Taxa" className="px-3 py-2.5 text-right tabular-nums text-slate-700">{formatarTaxa(taxaResposta(c.respondidos, c.enviados))}</td>
               <td className="px-3 py-2.5">
                 <div className="flex flex-wrap justify-end gap-1.5">
-                  {acoesPermitidas(c.status).map((a) => {
+                  {!somenteLeitura && acoesPermitidas(c.status).map((a) => {
                     const Icone = ICONE_ACAO[a];
                     return (
                       <button key={a} type="button" disabled={ocupado || emAndamento !== null} onClick={() => onAcao(c, a)}

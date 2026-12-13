@@ -1,9 +1,10 @@
 import { aplicarTiposCaso } from "@/lib/outbound-regras";
-import { autenticar, chamarMotorJson, respostaErro, respostaJson, tiposCasoDasCampanhas, tokenDe } from "@/lib/outbound-servidor";
+import { autenticar, chamarMotorJson, exigirProspeccao, respostaErro, respostaJson, tiposCasoDasCampanhas, tokenDe } from "@/lib/outbound-servidor";
 
 /** Métricas e campanhas do escritório no Motor Outbound (GET /resumo), com o tipo de caso do CRM (v24). */
 export async function GET(req: Request) {
   try {
+    exigirProspeccao("leitura");
     await autenticar(req);
     const { status, json } = await chamarMotorJson("GET", "/resumo");
     const campanhas = (json as { campanhas?: unknown }).campanhas;

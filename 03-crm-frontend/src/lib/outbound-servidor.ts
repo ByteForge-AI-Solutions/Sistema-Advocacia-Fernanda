@@ -14,6 +14,7 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import { ehTipoCasoOutbound, normalizarTelefoneE164, podeUsarOutbound, type TipoCasoOutbound } from "@/lib/outbound-regras";
+import { bloqueioProspeccao, modoAbaProspeccao, type TipoOperacaoProspeccao } from "@/lib/prospeccao-controle";
 
 const PRAZO_MOTOR_MS = 30_000;
 // Lote de 1.000 leads com colunas extras (o navegador divide em até 3 MB; ver dividirEmLotes).
@@ -36,6 +37,16 @@ export function respostaJson(corpo: unknown, status = 200): Response {
 export function respostaErro(e: unknown): Response {
   if (e instanceof ErroRota) return respostaJson({ erro: { codigo: e.codigo, mensagem: e.message } }, e.status);
   return respostaJson({ erro: { codigo: "erro_interno", mensagem: "Erro interno." } }, 500);
+}
+
+/**
+ * Suspensão da aba "Prospecção" (src/lib/prospeccao-controle.ts). Primeira linha de toda rota da
+ * prospecção: com a aba suspensa (ou em somente leitura, para escrita), devolve 423 antes de autenticar,
+ * ler o corpo ou chamar o Motor, para qualquer cargo e para a aba que já estava aberta no navegador.
+ */
+export function exigirProspeccao(tipo: TipoOperacaoProspeccao): void {
+  const b = bloqueioProspeccao(modoAbaProspeccao(), tipo);
+  if (b) throw new ErroRota(b.status, b.codigo, b.mensagem);
 }
 
 /** Confere a sessão do CRM e o cargo. Devolve o cargo (sócio ou advogado). */

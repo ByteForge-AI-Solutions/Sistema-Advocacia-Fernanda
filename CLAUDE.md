@@ -505,6 +505,20 @@ Organização:
   - **Envio individual (v23):** `enviar-template-individual.tsx` → `/api/outbound/templates/enviar`. Corpo estrito (`validarEnvioTemplate`, também na rota: só `template`, `telefone`, `variaveis`; nunca `lead_id`), sem CPF/CNPJ (`contemDocumentoPessoal`, agora em `src/lib/documento-regras.ts`, puro e reexportado por `leads.ts`), link só `https://`. A rota bloqueia "Não contatar" (`contatoBloqueadoNoCrm`, com o JWT do usuário) **antes** do Motor e limita 30 envios/10 min por usuário (`registrarEnvio`, memória da instância). "Consultar no Motor" usa `/api/outbound/historico`, que passa por `resumirHistoricoMotor` (sem `dados_extras`, `wamid` nem ids internos).
   - **Jornada (v23):** bloco "4. Conversa da prospecção" (`components/leads/conversa-outbound-bloco.tsx` + `src/lib/outbound-conversa.ts`, só leitura de `crm_outbound_mensagens`/`crm_outbound_leads`): resumo da Cláudia e a conversa em balões (`conversa-mensagens.tsx`). Não aparece para o marketing; sem a v23 (`42703`), mostra só as respostas antigas.
   - **Planilha:** lida só no navegador. CSV com `;`/`,`/tab, aspas e fallback Windows-1252; `.xlsx` pela 1ª aba com o leitor próprio (`xlsx-leitor.ts`, sem dependência: ZIP + `DecompressionStream`, teto de 80 MB descompactado e de 20.000 linhas). Telefone por `normalizarTelefoneE164`, **cópia de `higienizarTelefoneBR` do Motor** (manter iguais). Repetidos e inválidos ficam de fora com o motivo na prévia; colunas de documento (CPF, CNPJ, RG…) nunca viram `dados_extras`. Envio em lotes de até 1.000 leads e 3 MB; o Motor ignora quem já está na campanha ou em opt-out.
+  - **Suspensão (13/12/2026), dois controles independentes:**
+    - **Aba (CRM):** `NEXT_PUBLIC_PROSPECCAO_OUTBOUND_ABA` (só `src/lib/prospeccao-controle.ts` lê; congelada no build, então trocar exige redeploy na Vercel).
+      - Ausente ou qualquer valor fora da lista = `suspensa`: sem item no menu, a página mostra só "Prospecção temporariamente suspensa" e não baixa a tela (`tela-prospeccao-outbound.tsx` entra por `dynamic()`).
+      - `somente_leitura`: só consulta.
+      - `liberada`: tela inteira.
+    - **Trava nas rotas:** `exigirProspeccao` é a 1ª linha de cada rota da prospecção, antes de `autenticar`.
+      - Leitura (`resumo`, `templates`, `historico`) passa fora de `suspensa`.
+      - Escrita (`campanhas`, `importar-lote`, `templates/enviar`) só com `liberada`.
+      - Bloqueio = 423 `prospeccao_suspensa`/`prospeccao_somente_leitura`.
+      - As rotas da agenda da Cláudia não passam por essa trava.
+    - **Envios e operações (Motor):** tabela `controle_prospeccao` (migração 005 do Motor).
+      - `operacoes_liberadas` cobre campanhas e importação; `envios_liberados` cobre primeiro contato, follow-up e template avulso.
+      - Falso, ausente ou ilegível = suspenso; a fila não reserva nada e a API responde 423.
+      - Abrir a aba nunca libera envio. Estado atual e procedimento de reabertura: `STATUS.md`.
 - `src/app/login`: tela de login. `src/app/redefinir-senha`: destino do link de recuperação (`updateUser({ password })`).
 - `src/app/painel/layout.tsx`: protege todas as rotas `/painel/*` (manda para `/login` sem sessão) e renderiza a Sidebar. As páginas internas podem assumir que `useAuth().perfil` existe.
 - `src/app/painel/page.tsx`: fila de fichas. `src/app/painel/agenda/page.tsx`: agenda de reuniões em cartões, agrupada por dia, com filtro Próximos/Todos e o botão "Nova reunião". Clicar num cartão abre a edição. **Desde a v26, a agenda (lista, calendário mensal e formulário de reunião) mostra e recebe os horários sempre no horário de Brasília**, qualquer que seja o fuso do aparelho (ex.: computador em Cuiabá), pelos utilitários `*Brasilia` de `datas.ts`; o instante gravado não muda.

@@ -24,6 +24,7 @@ import {
 import { SimboloDF } from "@/components/marca";
 import { CARGO_LABEL, type Advogado } from "@/lib/advogados";
 import { CARGO_MARKETING, ehMarketing } from "@/lib/marketing-regras";
+import { abaNoMenu, modoAbaProspeccao } from "@/lib/prospeccao-controle";
 
 interface ItemMenu {
   href: string;
@@ -61,7 +62,10 @@ const SECOES: { titulo: string; itens: ItemMenu[] }[] = [
       { href: "/painel/financeiro", label: "Financeiro", icone: Wallet },
       { href: "/painel/dashboard", label: "Indicadores", icone: ChartNoAxesColumn },
       // v22: prospecção ativa no WhatsApp (Motor Outbound). Só sócios e titulares (as rotas /api/outbound conferem).
-      { href: "/painel/prospeccao/outbound", label: "Prospecção", icone: Send, cargos: ["socio", "advogado"] },
+      // Fora do menu enquanto a aba estiver suspensa (src/lib/prospeccao-controle.ts); volta em somente leitura.
+      ...(abaNoMenu(modoAbaProspeccao())
+        ? [{ href: "/painel/prospeccao/outbound", label: "Prospecção", icone: Send, cargos: ["socio", "advogado"] }]
+        : []),
       // v11: só sócios e advogados titulares (RLS e Edge Function conferem de novo).
       { href: "/painel/prospeccao", label: "Prospecção (CNPJ)", icone: Landmark, cargos: ["socio", "advogado"] },
     ],

@@ -5,6 +5,7 @@ import {
   autenticar,
   chamarMotor,
   contatoBloqueadoNoCrm,
+  exigirProspeccao,
   lerCorpo,
   registrarEnvio,
   respostaErro,
@@ -19,6 +20,7 @@ import {
  */
 export async function POST(req: Request) {
   try {
+    exigirProspeccao("escrita");
     await autenticar(req);
     const token = tokenDe(req);
     const v = validarEnvioTemplate(await lerCorpo(req), { contemDocumento: contemDocumentoPessoal });
